@@ -7,6 +7,7 @@
   "rule":"Horizontal rule", "table":"Table", "break":"Line break", "autoLink":"Automatic link", "escape":"Escape character", "html":"HTML block", "more":"More",
   "system":"System", "light":"Light", "dark":"Dark", "theme":"Theme", "language":"Language", "restore":"Open last opened files",
   "shortcuts":"Keyboard shortcuts", "associate":"Register Markdown file association", "associationDone":"Registration complete. Choose MDedit in Windows Default apps.",
+  "associationLinux":"Registered. Choose MDedit as the default application for Markdown in your desktop settings.",
   "apply":"Apply", "cancel":"Cancel", "discard":"Discard", "unsaved":"Unsaved changes", "saveQuestion":"Save changes to", "untitled":"Untitled",
   "error":"Error", "url":"URL", "text":"Text", "alt":"Alternative text", "insert":"Insert", "search":"Find", "replace":"Replace", "replaceAll":"Replace all",
   "noMatch":"No match found.", "replaced":"Replacements", "words":"words", "characters":"characters", "file":"File", "shortcutConflict":"Shortcuts must be nonempty and unique.",

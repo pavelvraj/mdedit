@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4
+
+- Add Linux desktop support using WebKitGTK and GTK.
+- Register Markdown file associations through a Linux desktop entry.
+- Publish source, Windows and Linux ZIPs with checksums through GitHub Releases.
+
 ## 0.1.3
 
 - Synchronize scrolling in both directions in split mode using Markdown block positions.

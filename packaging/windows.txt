@@ -1,0 +1,8 @@
+MDedit for Windows x86-64
+
+Extract this ZIP and run MDedit.exe.
+Microsoft Edge WebView2 Runtime is required.
+Use Settings to register Markdown file associations.
+Move the executable to its permanent location before registering it.
+
+License and third-party notices are included.

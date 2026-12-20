@@ -42,6 +42,10 @@ impl Default for State {
 }
 
 fn config_dir() -> PathBuf {
+    #[cfg(target_os = "linux")]
+    if let Some(path) = std::env::var_os("XDG_CONFIG_HOME").filter(|p| !p.is_empty()) {
+        return PathBuf::from(path).join("MDedit");
+    }
     std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")))
@@ -225,9 +229,45 @@ fn register_association() -> Result<(), String> {
         .map_err(|e| e.to_string())?;
     Ok(())
 }
-#[cfg(not(windows))]
+#[cfg(target_os = "linux")]
 fn register_association() -> Result<(), String> {
-    Err("File association registration is available on Windows.".into())
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let data = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| {
+            std::env::var_os("HOME")
+                .map(PathBuf::from)
+                .unwrap_or_else(std::env::temp_dir)
+                .join(".local/share")
+        });
+    let applications = data.join("applications");
+    let icons = data.join("icons/hicolor/scalable/apps");
+    fs::create_dir_all(&applications).map_err(|e| e.to_string())?;
+    fs::create_dir_all(&icons).map_err(|e| e.to_string())?;
+    let executable = exe
+        .to_string_lossy()
+        .replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace('$', "\\$")
+        .replace(char::from(96), &format!("\\{}", char::from(96)))
+        .replace('%', "%%");
+    let entry = format!(
+        "[Desktop Entry]\nType=Application\nName=MDedit\nComment=Markdown editor\nExec=\"{executable}\" %F\nIcon=mdedit\nTerminal=false\nCategories=Office;TextEditor;\nMimeType=text/markdown;text/x-markdown;\n"
+    );
+    fs::write(applications.join("mdedit.desktop"), entry).map_err(|e| e.to_string())?;
+    fs::write(
+        icons.join("mdedit.svg"),
+        include_str!("../assets/mdedit.svg"),
+    )
+    .map_err(|e| e.to_string())?;
+    let _ = std::process::Command::new("update-desktop-database")
+        .arg(applications)
+        .status();
+    Ok(())
+}
+#[cfg(not(any(windows, target_os = "linux")))]
+fn register_association() -> Result<(), String> {
+    Err("File association registration is unavailable on this platform.".into())
 }
 
 fn process(request: &Value, state: &mut State, args: &mut Vec<String>) -> Result<Value, String> {
@@ -247,7 +287,7 @@ fn process(request: &Value, state: &mut State, args: &mut Vec<String>) -> Result
                 }
             }
             Ok(
-                json!({"preferences":state.preferences, "documents":docs, "errors":errors, "locale":locale(), "languages":languages(), "version":VERSION}),
+                json!({"preferences":state.preferences, "documents":docs, "errors":errors, "locale":locale(), "languages":languages(), "version":VERSION, "platform":std::env::consts::OS}),
             )
         }
         "open" => {
@@ -406,11 +446,21 @@ fn main() {
         builder = builder.with_position(PhysicalPosition::new(x, y));
     }
     let window = builder.build(&event_loop).expect("Cannot create window");
-    let webview = WebViewBuilder::new()
+    let webview_builder = WebViewBuilder::new()
         .with_html(html())
         .with_ipc_handler(move |req| {
             let _ = proxy.send_event(UserEvent::Ipc(req.body().clone()));
-        })
+        });
+    #[cfg(target_os = "linux")]
+    let webview = {
+        use tao::platform::unix::WindowExtUnix;
+        use wry::WebViewBuilderExtUnix;
+        webview_builder
+            .build_gtk(window.default_vbox().expect("Missing GTK container"))
+            .expect("Cannot create WebView (Linux requires WebKitGTK)")
+    };
+    #[cfg(not(target_os = "linux"))]
+    let webview = webview_builder
         .build(&window)
         .expect("Cannot create WebView (Windows requires WebView2 Runtime)");
     event_loop.run(move |event, _, control| {

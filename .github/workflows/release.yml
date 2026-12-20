@@ -1,0 +1,93 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify version and archive source
+        run: |
+          python3 -c 'import os,tomllib; v=tomllib.load(open("Cargo.toml","rb"))["package"]["version"]; assert os.environ["GITHUB_REF_NAME"] == "v"+v, v'
+          mkdir -p dist
+          git archive --format=zip --prefix=MDedit-Source/ -o dist/MDedit-Source.zip HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source
+          path: dist/MDedit-Source.zip
+          if-no-files-found: error
+
+  windows:
+    needs: source
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Package Windows
+        shell: pwsh
+        run: |
+          $stage = Join-Path $env:RUNNER_TEMP 'MDedit-Windows'
+          New-Item -ItemType Directory -Force "$stage/licenses" | Out-Null
+          Copy-Item target/release/mdedit.exe "$stage/MDedit.exe"
+          Copy-Item LICENSE "$stage/LICENSE.txt"
+          Copy-Item packaging/windows.txt "$stage/README.txt"
+          Copy-Item ui/vendor/*LICENSE* "$stage/licenses/"
+          Compress-Archive -Path "$stage/*" -DestinationPath MDedit-Windows-x86_64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: MDedit-Windows-x86_64.zip
+          if-no-files-found: error
+
+  linux:
+    needs: source
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install system dependencies
+        run: sudo apt-get update && sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+      - run: cargo test --locked
+      - run: cargo build --release --locked
+      - name: Package Linux
+        run: |
+          stage="$RUNNER_TEMP/MDedit-Linux"
+          mkdir -p "$stage/licenses"
+          install -m 755 target/release/mdedit "$stage/MDedit"
+          cp LICENSE "$stage/LICENSE.txt"
+          cp packaging/linux.txt "$stage/README.txt"
+          cp ui/vendor/*LICENSE* "$stage/licenses/"
+          (cd "$stage" && zip -r "$GITHUB_WORKSPACE/MDedit-Linux-x86_64.zip" .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: MDedit-Linux-x86_64.zip
+          if-no-files-found: error
+
+  publish:
+    needs: [source, windows, linux]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          cd dist
+          sha256sum *.zip > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" *.zip SHA256SUMS.txt --verify-tag --title "MDedit $GITHUB_REF_NAME" --notes "Source code and desktop builds for Windows and Linux."

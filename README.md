@@ -1,6 +1,10 @@
 # MDedit
 
-An open-source desktop Markdown editor for Windows, built with Rust, Tao and Wry. The interface uses the locally installed WebView2 runtime and works offline.
+An open-source desktop Markdown editor for Windows and Linux, built with Rust, Tao and Wry. The interface uses WebView2 on Windows and WebKitGTK on Linux.
+
+## Downloads
+
+The [Releases page](https://github.com/pavelvraj/mdedit/releases) contains a complete source ZIP and separate Windows and Linux x86-64 application ZIPs. Each application ZIP includes license notices and runtime instructions. Verify downloads using `SHA256SUMS.txt`.
 
 ## Features
 
@@ -8,7 +12,7 @@ An open-source desktop Markdown editor for Windows, built with Rust, Tao and Wry
 - Headings, emphasis, links, images, lists, quotations, code, thematic breaks, line breaks and HTML. Tables, task lists and strikethrough are also supported.
 - Multiple tabs, find and replace, undo and redo, configurable shortcuts and save prompts.
 - System, light and dark themes. Czech and English JSON translations.
-- Per-user Windows Markdown association registration in Settings.
+- Per-user Markdown file association registration in Settings on Windows and Linux.
 - Window position, size, mode and preferences are saved in the user configuration directory. Reopening files is optional and disabled by default.
 - About dialog with version, credits, license and source link.
 
@@ -24,6 +28,22 @@ Install Rust with the MSVC toolchain, Visual Studio C++ Build Tools, and Microso
 ```
 
 The first command runs tests. The release command increments the patch version, builds `MDedit.exe` and writes its SHA-256 checksum under the build root's `artifacts` directory. Copy the executable to a permanent location before registering file associations. Windows requires the user to select the default application in Default apps.
+
+## Build on Linux
+
+On Ubuntu 24.04, install Rust, `libgtk-3-dev` and `libwebkit2gtk-4.1-dev`. Build outside the source tree when it is synchronized by a cloud service.
+
+```bash
+sudo apt install build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+CARGO_TARGET_DIR=/tmp/mdedit-build cargo test --locked
+CARGO_TARGET_DIR=/tmp/mdedit-build cargo build --release --locked
+```
+
+The executable is `/tmp/mdedit-build/release/mdedit`. Register it in Settings after moving it to a permanent location. Linux registration creates a per-user desktop entry and icon. Select MDedit in the desktop environment's default application settings.
+
+## Publishing
+
+The release workflow runs on a version tag such as `v0.1.4`. Its version must match `Cargo.toml`. It builds and tests both platforms, archives the tagged source and publishes all ZIPs and checksums to GitHub Releases after both builds succeed. The Windows application in the ZIP is always named `MDedit.exe`.
 
 ## Usage
 

@@ -1,0 +1,12 @@
+MDedit for Linux x86-64
+
+Built on Ubuntu 24.04. Requires GTK 3 and WebKitGTK 4.1 runtime libraries.
+On Ubuntu, install them with
+  sudo apt install libgtk-3-0t64 libwebkit2gtk-4.1-0
+
+Extract the ZIP and run ./MDedit.
+If needed, make the file executable with chmod +x MDedit.
+Move the executable to its permanent location, then register Markdown
+associations in Settings. Choose MDedit in your desktop's default apps.
+
+License and third-party notices are included.

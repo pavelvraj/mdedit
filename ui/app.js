@@ -116,7 +116,7 @@
     fence:'Ctrl+Shift+E',rule:'Ctrl+Alt+R',table:'Ctrl+Alt+T',break:'Shift+Enter',autoLink:'Ctrl+Alt+L',escape:'Ctrl+Alt+E',html:'Ctrl+Alt+H'
   };
   let prefs = {theme:'system',language:'system',restore:false,mode:'splitMode',shortcuts:{...defaults}};
-  let languages = {}, systemLocale = 'en', version = '', docs = [], current = -1, pane = 'source', richRange = null, richSnapshot = null, closing = false, seq = 0;
+  let languages = {}, systemLocale = 'en', version = '', platform = '', docs = [], current = -1, pane = 'source', richRange = null, richSnapshot = null, closing = false, seq = 0;
   const pending = new Map();
   function rpc(op, data={}) {
     return new Promise((resolve,reject) => {
@@ -361,7 +361,7 @@
     const lang=selectField(body,'language',prefs.language,[['system',t('system')],...Object.keys(languages).sort().map(x=>[x,x==='cs'?'Čeština':x==='en'?'English':x])]);
     const restore=field(body,'restore','','checkbox');restore.checked=prefs.restore;
     const assoc=document.createElement('button');assoc.type='button';assoc.textContent=t('associate');
-    assoc.onclick=()=>rpc('associate').then(()=>{assoc.textContent=t('associationDone');}).catch(e=>{assoc.textContent=e.message;});
+    assoc.onclick=()=>rpc('associate').then(()=>{assoc.textContent=t(platform==='linux'?'associationLinux':'associationDone');}).catch(e=>{assoc.textContent=e.message;});
     body.append(assoc);
     const details=document.createElement('details');details.className='shortcuts';
     const summary=document.createElement('summary');summary.textContent=t('shortcuts');details.append(summary);body.append(details);
@@ -579,7 +579,7 @@
     if(action){e.preventDefault();e.stopPropagation();run(action).catch(showError);}
   },true);
   async function init() {
-    const data=await rpc('init');languages=data.languages;version=data.version;
+    const data=await rpc('init');languages=data.languages;version=data.version;platform=data.platform;
     systemLocale=data.locale.toLowerCase().split(/[-_]/)[0];
     prefs={...prefs,...data.preferences,shortcuts:{...defaults,...(data.preferences.shortcuts||{})}};
     if(!['sourceMode','splitMode','richMode'].includes(prefs.mode))prefs.mode='splitMode';

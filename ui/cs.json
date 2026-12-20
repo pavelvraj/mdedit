@@ -7,6 +7,7 @@
   "rule":"Vodorovná čára", "table":"Tabulka", "break":"Zalomení řádku", "autoLink":"Automatický odkaz", "escape":"Escapovat znak", "html":"HTML blok", "more":"Další",
   "system":"Podle systému", "light":"Světlý", "dark":"Tmavý", "theme":"Motiv", "language":"Jazyk", "restore":"Otevřít naposled otevřené soubory",
   "shortcuts":"Klávesové zkratky", "associate":"Registrovat příponu Markdown", "associationDone":"Registrace dokončena. Vyberte MDedit ve výchozích aplikacích Windows.",
+  "associationLinux":"Registrace dokončena. Vyberte MDedit jako výchozí aplikaci pro Markdown v nastavení prostředí.",
   "apply":"Použít", "cancel":"Zrušit", "discard":"Zahodit", "unsaved":"Neuložené změny", "saveQuestion":"Uložit změny v", "untitled":"Nepojmenovaný",
   "error":"Chyba", "url":"URL", "text":"Text", "alt":"Alternativní text", "insert":"Vložit", "search":"Najít", "replace":"Nahradit", "replaceAll":"Nahradit vše",
   "noMatch":"Nenalezena shoda.", "replaced":"Počet náhrad", "words":"slov", "characters":"znaků", "file":"Soubor", "shortcutConflict":"Zkratky musí být vyplněné a jedinečné.",
