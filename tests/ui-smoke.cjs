@@ -1,0 +1,37 @@
+// Run against a debug instance with WebView2 remote debugging enabled.
+// WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9337
+const assert = require('node:assert/strict');
+const port = process.argv[2] || 9337;
+(async () => {
+  const pages = await (await fetch('http://127.0.0.1:' + port + '/json/list')).json();
+  const ws = new WebSocket(pages.find(p => p.type === 'page').webSocketDebuggerUrl);
+  await new Promise((resolve,reject) => {ws.onopen=resolve;ws.onerror=reject;});
+  let id=0; const pending=new Map(), errors=[];
+  ws.onmessage=e=>{
+    const m=JSON.parse(e.data);
+    if(m.method==='Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.text);
+    if(m.id && pending.has(m.id)){const [resolve,reject]=pending.get(m.id);pending.delete(m.id);m.error?reject(m.error):resolve(m.result);}
+  };
+  const call=(method,params={})=>new Promise((resolve,reject)=>{const n=++id;pending.set(n,[resolve,reject]);ws.send(JSON.stringify({id:n,method,params}));});
+  const evaluate=async expression=>{
+    const r=await call('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
+    if(r.exceptionDetails) throw Error(r.exceptionDetails.exception?.description || r.exceptionDetails.text);
+    return r.result.value;
+  };
+  await call('Runtime.enable');
+  await evaluate("(async()=>{document.querySelector('[data-action=splitMode]').click();await new Promise(r=>setTimeout(r,100))})()");
+  const result=await evaluate("(async()=>{const s=document.querySelector('#source');s.focus();s.value='hello';s.dispatchEvent(new Event('input',{bubbles:true}));s.setSelectionRange(0,5);document.querySelector('[data-action=bold]').click();await new Promise(r=>setTimeout(r,100));return [s.value,document.querySelector('#rich').innerHTML,document.querySelector('#dialogBody').textContent]})()");
+  assert.equal(result[0],'**hello**');assert.match(result[1],/<strong>hello<\/strong>/);
+  const rich=await evaluate("(async()=>{document.querySelector('[data-action=richMode]').click();const r=document.querySelector('#rich');r.focus();const range=document.createRange();range.selectNodeContents(r);const s=getSelection();s.removeAllRanges();s.addRange(range);document.execCommand('insertText',false,'Rich example');return [r.hidden,document.querySelector('#source').value]})()");
+  assert.equal(rich[0],false);assert.match(rich[1],/Rich example/);
+  const settings=await evaluate("(async()=>{document.querySelector('[data-action=settings]').click();return [document.querySelector('#dialog').open,document.querySelectorAll('#dialog input').length]})()");
+  assert.equal(settings[0],true);assert.ok(settings[1]>30);
+  await evaluate("document.querySelector('#dialogButtons button').click()");
+  const about=await evaluate("(async()=>{document.querySelector('[data-action=about]').click();await new Promise(r=>setTimeout(r,50));return [document.querySelector('#dialog').open,document.querySelector('#dialogBody').textContent,!!document.querySelector('.aboutIcon svg')]})()");
+  assert.equal(about[0],true);assert.match(about[1],/MDedit/);assert.equal(about[2],true);
+  await evaluate("document.querySelector('#dialogButtons button').click()");
+  const preserved=await evaluate("(async()=>{document.querySelector('[data-action=sourceMode]').click();const s=document.querySelector('#source');s.value='[ref]: https://example.com\\n\\nFirst [link][ref]\\n\\nSecond\\n';s.dispatchEvent(new Event('input',{bubbles:true}));document.querySelector('[data-action=richMode]').click();const r=document.querySelector('#rich');r.focus();const p=r.querySelectorAll('p')[1];const range=document.createRange();range.selectNodeContents(p);const sel=getSelection();sel.removeAllRanges();sel.addRange(range);document.execCommand('insertText',false,'Changed');await new Promise(r=>setTimeout(r,50));return s.value})()");
+  assert.match(preserved,/\[ref\]: https:\/\/example\.com/);assert.match(preserved,/\[link\]\[ref\]/);assert.match(preserved,/Changed/);
+  assert.deepEqual(errors,[]);
+  ws.close();console.log('UI smoke tests passed');
+})().catch(e=>{console.error(e);process.exit(1);});

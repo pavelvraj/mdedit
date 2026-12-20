@@ -1,0 +1,486 @@
+#![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
+
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::{
+    collections::BTreeMap,
+    fs,
+    path::{Path, PathBuf},
+};
+use tao::{
+    dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
+    event::{Event, WindowEvent},
+    event_loop::{ControlFlow, EventLoopBuilder},
+    window::WindowBuilder,
+};
+use wry::WebViewBuilder;
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(default)]
+struct State {
+    x: Option<i32>,
+    y: Option<i32>,
+    width: u32,
+    height: u32,
+    preferences: Value,
+    paths: Vec<String>,
+}
+
+impl Default for State {
+    fn default() -> Self {
+        Self {
+            x: None,
+            y: None,
+            width: 1100,
+            height: 760,
+            preferences: json!({}),
+            paths: vec![],
+        }
+    }
+}
+
+fn config_dir() -> PathBuf {
+    std::env::var_os("APPDATA")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|p| PathBuf::from(p).join(".config")))
+        .unwrap_or_else(std::env::temp_dir)
+        .join("MDedit")
+}
+
+fn load_state() -> State {
+    fs::read(config_dir().join("state.json"))
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+        .unwrap_or_default()
+}
+
+fn save_state(state: &State) -> Result<(), String> {
+    fs::create_dir_all(config_dir()).map_err(|e| e.to_string())?;
+    let bytes = serde_json::to_vec_pretty(state).map_err(|e| e.to_string())?;
+    fs::write(config_dir().join("state.json"), bytes).map_err(|e| e.to_string())
+}
+
+fn read_document(path: &Path) -> Result<Value, String> {
+    let bytes = fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let bom = bytes.starts_with(&[0xef, 0xbb, 0xbf]);
+    let text = std::str::from_utf8(if bom { &bytes[3..] } else { &bytes })
+        .map_err(|e| format!("{}: UTF-8: {e}", path.display()))?;
+    let eol = if text.contains("\r\n") { "crlf" } else { "lf" };
+    let path = fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    Ok(
+        json!({"path": path.to_string_lossy(), "text": text.replace("\r\n", "\n"), "bom": bom, "eol": eol}),
+    )
+}
+
+fn write_document(path: &Path, text: &str, bom: bool, eol: &str) -> Result<(), String> {
+    let normalized = text.replace("\r\n", "\n");
+    let normalized = if eol == "crlf" {
+        normalized.replace('\n', "\r\n")
+    } else {
+        normalized
+    };
+    let mut bytes = if bom { vec![0xef, 0xbb, 0xbf] } else { vec![] };
+    bytes.extend_from_slice(normalized.as_bytes());
+    fs::write(path, bytes).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+fn image_data(document: &Path, relative: &str) -> Result<String, String> {
+    let path = document
+        .parent()
+        .ok_or("Document has no directory")?
+        .join(relative);
+    let mime = match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .as_str()
+    {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        _ => return Err("Unsupported image type".into()),
+    };
+    if fs::metadata(&path).map_err(|e| e.to_string())?.len() > 8 * 1024 * 1024 {
+        return Err("Image exceeds 8 MB".into());
+    }
+    let bytes = fs::read(path).map_err(|e| e.to_string())?;
+    let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut encoded = String::new();
+    for c in bytes.chunks(3) {
+        let n = ((c[0] as u32) << 16)
+            | ((*c.get(1).unwrap_or(&0) as u32) << 8)
+            | *c.get(2).unwrap_or(&0) as u32;
+        encoded.push(alphabet[((n >> 18) & 63) as usize] as char);
+        encoded.push(alphabet[((n >> 12) & 63) as usize] as char);
+        encoded.push(if c.len() > 1 {
+            alphabet[((n >> 6) & 63) as usize] as char
+        } else {
+            '='
+        });
+        encoded.push(if c.len() > 2 {
+            alphabet[(n & 63) as usize] as char
+        } else {
+            '='
+        });
+    }
+    Ok(format!("data:{mime};base64,{encoded}"))
+}
+
+fn locale() -> String {
+    #[cfg(windows)]
+    {
+        use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+        if let Ok(key) =
+            RegKey::predef(HKEY_CURRENT_USER).open_subkey("Control Panel\\International")
+        {
+            if let Ok(name) = key.get_value::<String, _>("LocaleName") {
+                return name;
+            }
+        }
+    }
+    std::env::var("LANG").unwrap_or_else(|_| "en".into())
+}
+
+fn languages() -> Value {
+    let mut map: BTreeMap<String, Value> = BTreeMap::new();
+    map.insert(
+        "en".into(),
+        serde_json::from_str(include_str!("../ui/en.json")).unwrap(),
+    );
+    map.insert(
+        "cs".into(),
+        serde_json::from_str(include_str!("../ui/cs.json")).unwrap(),
+    );
+    let mut dirs = vec![config_dir().join("languages")];
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(parent) = exe.parent() {
+            dirs.push(parent.join("languages"));
+        }
+    }
+    for dir in dirs {
+        if let Ok(entries) = fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.extension().and_then(|x| x.to_str()) != Some("json") {
+                    continue;
+                }
+                if let (Some(name), Ok(bytes)) =
+                    (path.file_stem().and_then(|x| x.to_str()), fs::read(&path))
+                {
+                    if let Ok(value) = serde_json::from_slice::<Value>(&bytes) {
+                        if value.is_object() && name != "en" && name != "cs" {
+                            map.insert(name.to_lowercase(), value);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    json!(map)
+}
+
+#[cfg(windows)]
+fn register_association() -> Result<(), String> {
+    use winreg::{enums::HKEY_CURRENT_USER, RegKey};
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let root = RegKey::predef(HKEY_CURRENT_USER);
+    let create = |path: &str| {
+        root.create_subkey(path)
+            .map(|p| p.0)
+            .map_err(|e| e.to_string())
+    };
+    let prog = create("Software\\Classes\\MDedit.Markdown")?;
+    prog.set_value("", &"Markdown document")
+        .map_err(|e| e.to_string())?;
+    let command = format!("\"{}\" \"%1\"", exe.display());
+    create("Software\\Classes\\MDedit.Markdown\\shell\\open\\command")?
+        .set_value("", &command)
+        .map_err(|e| e.to_string())?;
+    for ext in [".md", ".markdown"] {
+        create(&format!("Software\\Classes\\{ext}\\OpenWithProgids"))?
+            .set_value("MDedit.Markdown", &"")
+            .map_err(|e| e.to_string())?;
+        create("Software\\MDedit\\Capabilities\\FileAssociations")?
+            .set_value(ext, &"MDedit.Markdown")
+            .map_err(|e| e.to_string())?;
+    }
+    create("Software\\MDedit\\Capabilities")?
+        .set_value("ApplicationName", &"MDedit")
+        .map_err(|e| e.to_string())?;
+    create("Software\\MDedit\\Capabilities")?
+        .set_value("ApplicationDescription", &"Markdown editor")
+        .map_err(|e| e.to_string())?;
+    create("Software\\RegisteredApplications")?
+        .set_value("MDedit", &"Software\\MDedit\\Capabilities")
+        .map_err(|e| e.to_string())?;
+    std::process::Command::new("cmd")
+        .args(["/C", "start", "", "ms-settings:defaultapps"])
+        .spawn()
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+#[cfg(not(windows))]
+fn register_association() -> Result<(), String> {
+    Err("File association registration is available on Windows.".into())
+}
+
+fn process(request: &Value, state: &mut State, args: &mut Vec<String>) -> Result<Value, String> {
+    let op = request["op"].as_str().unwrap_or("");
+    match op {
+        "init" => {
+            let mut paths = std::mem::take(args);
+            if paths.is_empty() && state.preferences["restore"].as_bool().unwrap_or(false) {
+                paths = state.paths.clone();
+            }
+            let mut docs = vec![];
+            let mut errors = vec![];
+            for path in paths {
+                match read_document(Path::new(&path)) {
+                    Ok(d) => docs.push(d),
+                    Err(e) => errors.push(e),
+                }
+            }
+            Ok(
+                json!({"preferences":state.preferences, "documents":docs, "errors":errors, "locale":locale(), "languages":languages(), "version":VERSION}),
+            )
+        }
+        "open" => {
+            let paths = rfd::FileDialog::new()
+                .add_filter("Markdown", &["md", "markdown", "mdown", "txt"])
+                .add_filter("All files", &["*"])
+                .pick_files()
+                .unwrap_or_default();
+            let mut docs = vec![];
+            let mut errors = vec![];
+            for path in paths {
+                match read_document(&path) {
+                    Ok(d) => docs.push(d),
+                    Err(e) => errors.push(e),
+                }
+            }
+            Ok(json!({"documents":docs,"errors":errors}))
+        }
+        "save" => {
+            let mut path = request["path"]
+                .as_str()
+                .filter(|s| !s.is_empty())
+                .map(PathBuf::from);
+            if path.is_none() || request["as"].as_bool().unwrap_or(false) {
+                let mut dialog = rfd::FileDialog::new()
+                    .add_filter("Markdown", &["md"])
+                    .set_file_name("document.md");
+                if let Some(ref p) = path {
+                    if let Some(parent) = p.parent() {
+                        dialog = dialog.set_directory(parent);
+                    }
+                    if let Some(name) = p.file_name() {
+                        dialog = dialog.set_file_name(name.to_string_lossy());
+                    }
+                }
+                path = dialog.save_file();
+            }
+            let Some(path) = path else {
+                return Ok(Value::Null);
+            };
+            write_document(
+                &path,
+                request["text"].as_str().unwrap_or(""),
+                request["bom"].as_bool().unwrap_or(false),
+                request["eol"].as_str().unwrap_or("lf"),
+            )?;
+            Ok(json!({"path":fs::canonicalize(&path).unwrap_or(path).to_string_lossy()}))
+        }
+        "state" => {
+            if request["preferences"].is_object() {
+                state.preferences = request["preferences"].clone();
+            }
+            if let Some(paths) = request["paths"].as_array() {
+                state.paths = paths
+                    .iter()
+                    .filter_map(|p| p.as_str().map(str::to_owned))
+                    .collect();
+            }
+            save_state(state)?;
+            Ok(Value::Null)
+        }
+        "clipboardGet" => {
+            let text = arboard::Clipboard::new()
+                .and_then(|mut c| c.get_text())
+                .map_err(|e| e.to_string())?;
+            Ok(json!(text))
+        }
+        "image" => {
+            let document = request["path"].as_str().ok_or("Missing document path")?;
+            let relative = request["src"].as_str().ok_or("Missing image path")?;
+            Ok(json!(image_data(Path::new(document), relative)?))
+        }
+        "clipboardSet" => {
+            arboard::Clipboard::new()
+                .and_then(|mut c| c.set_text(request["text"].as_str().unwrap_or("").to_owned()))
+                .map_err(|e| e.to_string())?;
+            Ok(Value::Null)
+        }
+        "associate" => {
+            register_association()?;
+            Ok(Value::Null)
+        }
+        "sourcePage" => {
+            #[cfg(windows)]
+            std::process::Command::new("cmd")
+                .args(["/C", "start", "", "https://github.com/pavelvraj/mdedit"])
+                .spawn()
+                .map_err(|e| e.to_string())?;
+            #[cfg(not(windows))]
+            std::process::Command::new("xdg-open")
+                .arg("https://github.com/pavelvraj/mdedit")
+                .spawn()
+                .map_err(|e| e.to_string())?;
+            Ok(Value::Null)
+        }
+        _ => Err(format!("Unknown operation: {op}")),
+    }
+}
+
+fn script_fragment(s: &str) -> String {
+    s.replace("</script", "<\\/script")
+}
+
+fn html() -> String {
+    include_str!("../ui/index.html")
+        .replace("/*STYLE*/", include_str!("../ui/style.css"))
+        .replace("/*ICON*/", include_str!("../assets/mdedit.svg"))
+        .replace(
+            "/*MARKDOWN*/",
+            &script_fragment(include_str!("../ui/vendor/markdown-it.min.js")),
+        )
+        .replace(
+            "/*TURNDOWN*/",
+            &script_fragment(include_str!("../ui/vendor/turndown.js")),
+        )
+        .replace(
+            "/*GFM*/",
+            &script_fragment(include_str!("../ui/vendor/turndown-plugin-gfm.js")),
+        )
+        .replace(
+            "/*PURIFY*/",
+            &script_fragment(include_str!("../ui/vendor/purify.min.js")),
+        )
+        .replace("/*LANGUAGES*/", "{}")
+        .replace("/*APP*/", &script_fragment(include_str!("../ui/app.js")))
+}
+
+enum UserEvent {
+    Ipc(String),
+}
+
+fn main() {
+    let mut state = load_state();
+    let mut args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|s| s.to_string_lossy().into_owned())
+        .collect();
+    let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
+    let proxy = event_loop.create_proxy();
+    let mut builder = WindowBuilder::new()
+        .with_title("MDedit")
+        .with_window_icon(
+            tao::window::Icon::from_rgba(
+                include_bytes!(concat!(env!("OUT_DIR"), "/icon.rgba")).to_vec(),
+                64,
+                64,
+            )
+            .ok(),
+        )
+        .with_inner_size(PhysicalSize::new(
+            state.width.clamp(500, 10000),
+            state.height.clamp(350, 10000),
+        ))
+        .with_min_inner_size(LogicalSize::new(500, 350));
+    if let (Some(x), Some(y)) = (state.x, state.y) {
+        builder = builder.with_position(PhysicalPosition::new(x, y));
+    }
+    let window = builder.build(&event_loop).expect("Cannot create window");
+    let webview = WebViewBuilder::new()
+        .with_html(html())
+        .with_ipc_handler(move |req| {
+            let _ = proxy.send_event(UserEvent::Ipc(req.body().clone()));
+        })
+        .build(&window)
+        .expect("Cannot create WebView (Windows requires WebView2 Runtime)");
+    event_loop.run(move |event, _, control| {
+        *control = ControlFlow::Wait;
+        match event {
+            Event::UserEvent(UserEvent::Ipc(body)) => {
+                if let Ok(req) = serde_json::from_str::<Value>(&body) {
+                    if req["op"] == "quit" {
+                        let _ = save_state(&state);
+                        *control = ControlFlow::Exit;
+                        return;
+                    }
+                    if req["op"] == "title" {
+                        if let Some(title) = req["title"].as_str() {
+                            window.set_title(title);
+                        }
+                        return;
+                    }
+                    let result = process(&req, &mut state, &mut args);
+                    let response = match result {
+                        Ok(data) => json!({"id":req["id"],"ok":true,"data":data}),
+                        Err(error) => json!({"id":req["id"],"ok":false,"error":error}),
+                    };
+                    let _ = webview.evaluate_script(&format!("window.receive({});", response));
+                }
+            }
+            Event::WindowEvent {
+                event: WindowEvent::CloseRequested,
+                ..
+            } => {
+                let _ = webview.evaluate_script("window.requestClose();");
+            }
+            Event::WindowEvent {
+                event: WindowEvent::Moved(pos),
+                ..
+            } => {
+                state.x = Some(pos.x);
+                state.y = Some(pos.y);
+            }
+            Event::WindowEvent {
+                event: WindowEvent::Resized(size),
+                ..
+            } if size.width > 0 && size.height > 0 => {
+                if !window.is_maximized() && !window.is_minimized() {
+                    state.width = size.width;
+                    state.height = size.height;
+                }
+            }
+            _ => {}
+        }
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn locale_files_are_valid() {
+        for language in [include_str!("../ui/en.json"), include_str!("../ui/cs.json")] {
+            assert!(serde_json::from_str::<Value>(language).unwrap().is_object());
+        }
+    }
+    #[test]
+    fn document_roundtrip() {
+        let path = std::env::temp_dir().join(format!("mdedit-test-{}.md", std::process::id()));
+        write_document(&path, "# Hello\nWorld", true, "crlf").unwrap();
+        let doc = read_document(&path).unwrap();
+        assert_eq!(doc["text"], "# Hello\nWorld");
+        assert_eq!(doc["bom"], true);
+        assert_eq!(doc["eol"], "crlf");
+        fs::remove_file(path).unwrap();
+    }
+}
