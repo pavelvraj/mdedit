@@ -23,7 +23,7 @@ Install Rust with the MSVC toolchain, Visual Studio C++ Build Tools, and Microso
 .\build.ps1 -Release
 ```
 
-The first command runs tests. The release command increments the patch version, builds the executable and writes its SHA-256 checksum under the build root's `artifacts` directory. Copy the executable to a permanent location before registering file associations. Windows requires the user to select the default application in Default apps.
+The first command runs tests. The release command increments the patch version, builds `MDedit.exe` and writes its SHA-256 checksum under the build root's `artifacts` directory. Copy the executable to a permanent location before registering file associations. Windows requires the user to select the default application in Default apps.
 
 ## Usage
 

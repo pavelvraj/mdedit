@@ -2,6 +2,84 @@
   'use strict';
   const $ = id => document.getElementById(id);
   const source = $('source'), rich = $('rich'), dialog = $('dialog');
+  // Scroll positions are matched through Markdown source lines and rendered blocks.
+  let scrollMap=null, scrollFrame=0, scrollDriver=null;
+  const appliedScroll={source:null,rich:null};
+  function invalidateScrollMap() {scrollMap=null;}
+  function measureScrollMap() {
+    if(scrollMap)return scrollMap;
+    const style=getComputedStyle(source), mirror=document.createElement('div');
+    Object.assign(mirror.style,{
+      position:'fixed',left:'-100000px',top:'0',visibility:'hidden',pointerEvents:'none',
+      boxSizing:'border-box',width:source.clientWidth+'px',padding:style.padding,
+      font:style.font,lineHeight:style.lineHeight,letterSpacing:style.letterSpacing,
+      tabSize:style.tabSize,whiteSpace:'pre-wrap',overflowWrap:style.overflowWrap
+    });
+    const lines=source.value.split('\n');
+    for(const line of lines) {
+      const el=document.createElement('div');
+      el.textContent=line || '\u200b';mirror.append(el);
+    }
+    document.body.append(mirror);
+    const lineY=Array.from(mirror.children,el=>el.offsetTop);
+    lineY.push(mirror.getBoundingClientRect().height-parseFloat(style.paddingBottom));
+    mirror.remove();
+    const tokens=md.parse(source.value,{}).filter(t=>t.level===0 && t.map && t.nesting!==-1);
+    const nodes=richNodes(), points=[[0,0]];
+    const add=(x,y)=>{
+      const last=points[points.length-1];
+      if(Number.isFinite(x) && Number.isFinite(y) && x>last[0] && y>=last[1])points.push([x,y]);
+    };
+    if(tokens.length===nodes.length) {
+      const top=rich.getBoundingClientRect().top;
+      tokens.forEach((token,i)=>{
+        const node=nodes[i];
+        if(node.nodeType!==Node.ELEMENT_NODE)return;
+        const rect=node.getBoundingClientRect();
+        const y=rect.top-top+rich.scrollTop;
+        add(lineY[token.map[0]],y);
+        add(lineY[token.map[1]],y+rect.height);
+      });
+    }
+    add(source.scrollHeight,rich.scrollHeight);
+    scrollMap=points;
+    return points;
+  }
+  function syncScroll(driver) {
+    if(prefs.mode!=='splitMode' || source.hidden || rich.hidden)return;
+    const from=driver==='source'?source:rich, to=driver==='source'?rich:source;
+    const target=driver==='source'?'rich':'source';
+    const maxFrom=from.scrollHeight-from.clientHeight, maxTo=to.scrollHeight-to.clientHeight;
+    if(maxFrom<=0 || maxTo<=0)return;
+    let position;
+    if(from.scrollTop<=1)position=0;
+    else if(from.scrollTop>=maxFrom-1)position=maxTo;
+    else {
+      const points=measureScrollMap(), axis=driver==='source'?0:1, other=1-axis;
+      const value=from.scrollTop;
+      let a=points[0], b=points[points.length-1];
+      for(let i=1;i<points.length;i++) {
+        if(points[i][axis]>=value) {a=points[i-1];b=points[i];break;}
+      }
+      const distance=b[axis]-a[axis];
+      position=distance>0?a[other]+(value-a[axis])*(b[other]-a[other])/distance:0;
+    }
+    to.scrollTop=Math.max(0,Math.min(maxTo,position));
+    appliedScroll[target]=to.scrollTop;
+  }
+  function queueScroll(driver) {
+    if(prefs.mode!=='splitMode')return;
+    const el=driver==='source'?source:rich, applied=appliedScroll[driver];
+    if(applied!==null && Math.abs(el.scrollTop-applied)<1)return;
+    appliedScroll[driver]=null;scrollDriver=driver;
+    if(!scrollFrame)scrollFrame=requestAnimationFrame(()=>{
+      scrollFrame=0;syncScroll(scrollDriver);
+    });
+  }
+  source.addEventListener('scroll',()=>queueScroll('source'),{passive:true});
+  rich.addEventListener('scroll',()=>queueScroll('rich'),{passive:true});
+  window.addEventListener('resize',()=>{invalidateScrollMap();if(prefs.mode==='splitMode')queueScroll('source');});
+  rich.addEventListener('load',e=>{if(e.target.tagName==='IMG')invalidateScrollMap();},true);
   const tick = String.fromCharCode(96);
   const md = window.markdownit({html:true, linkify:false, typographer:false, breaks:false});
   const turndown = new TurndownService({headingStyle:'atx', codeBlockStyle:'fenced', bulletListMarker:'-', emDelimiter:'*', strongDelimiter:'**'});
@@ -81,6 +159,7 @@
   rich.addEventListener('focus', () => {pane='rich';});
   source.addEventListener('select', rememberSelection);
   function renderRich() {
+    invalidateScrollMap();
     rich.innerHTML = DOMPurify.sanitize(md.render(doc() ? doc().text : ''));
     for (const li of rich.querySelectorAll('li')) {
       const first=li.firstChild;
@@ -103,7 +182,7 @@
       try {relative=decodeURIComponent(src.split(/[?#]/)[0]);} catch {continue;}
       rpc('image',{path,src:relative}).then(data=>{
         if(!rich.contains(img) || img.getAttribute('src')!==src)return;
-        img.setAttribute('data-md-src',src);img.setAttribute('src',data);snapshotRich();
+        img.setAttribute('data-md-src',src);img.setAttribute('src',data);snapshotRich();invalidateScrollMap();
       }).catch(()=>{});
     }
   }
@@ -156,7 +235,7 @@
   }
   source.addEventListener('input', () => {
     record(source.value); rememberSelection();
-    if (prefs.mode==='splitMode') renderRich();
+    if (prefs.mode==='splitMode') {renderRich();requestAnimationFrame(()=>syncScroll('source'));}
   });
   function richChanged() {
     const nodes=richNodes(), signatures=nodes.map(nodeSignature), old=richSnapshot;
@@ -182,7 +261,9 @@
     } else {
       text=turndown.turndown(rich);
     }
-    record(text);source.value=text;snapshotRich();
+    const top=source.scrollTop;
+    record(text);source.value=text;source.scrollTop=top;snapshotRich();invalidateScrollMap();
+    if(prefs.mode==='splitMode')requestAnimationFrame(()=>syncScroll('rich'));
   }
   rich.addEventListener('input',richChanged);
   rich.addEventListener('change', e => {if(e.target.type==='checkbox') {e.target.toggleAttribute('checked',e.target.checked);richChanged();}});
@@ -193,6 +274,7 @@
     if (prefs.mode==='richMode') pane='rich';
     if (doc()) renderDocument();
     renderChrome();
+    if(prefs.mode==='splitMode')requestAnimationFrame(()=>syncScroll(pane));
   }
   function updateTheme() {
     if (prefs.theme==='system') delete document.documentElement.dataset.theme;
@@ -326,7 +408,7 @@
   function sourceReplace(start,end,text,selectionStart,selectionEnd) {
     source.focus();source.setRangeText(text,start,end,'end');
     source.setSelectionRange(start+selectionStart,start+selectionEnd);
-    record(source.value);rememberSelection();if(prefs.mode==='splitMode') renderRich();
+    record(source.value);rememberSelection();if(prefs.mode==='splitMode') {renderRich();requestAnimationFrame(()=>syncScroll('source'));}
   }
   const escHtml = s => String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function wrap(left,right,placeholder) {

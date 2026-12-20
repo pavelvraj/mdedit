@@ -39,7 +39,7 @@ if ($Release) {
     Copy-Item (Join-Path $mirror 'Cargo.lock') (Join-Path $source 'Cargo.lock') -Force
     $artifacts = Join-Path $root 'artifacts'
     New-Item -ItemType Directory -Force $artifacts | Out-Null
-    $exe = Join-Path $artifacts "MDedit-$version.exe"
+    $exe = Join-Path $artifacts 'MDedit.exe'
     Copy-Item (Join-Path $mirror 'target\release\mdedit.exe') $exe -Force
     $hash = (Get-FileHash $exe -Algorithm SHA256).Hash
     [IO.File]::WriteAllText($exe + '.sha256', "$hash  $([IO.Path]::GetFileName($exe))`n", $utf8)
