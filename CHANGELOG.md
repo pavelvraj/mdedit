@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.5
+
+- Render fenced Mermaid flowcharts in rich-text previews and keep their Markdown source intact.
+- Match flowchart colors to light, dark and system themes.
+- Serve large bundled editor resources locally.
+
 ## 0.1.4
 
 - Add Linux desktop support using WebKitGTK and GTK.

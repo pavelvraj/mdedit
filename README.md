@@ -10,6 +10,7 @@ The [Releases page](https://github.com/pavelvraj/mdedit/releases) contains a com
 
 - Source, split and rich-text editing with a shared formatting toolbar.
 - Headings, emphasis, links, images, lists, quotations, code, thematic breaks, line breaks and HTML. Tables, task lists and strikethrough are also supported.
+- Mermaid flowcharts render in the rich-text preview in all editor modes. Their source remains as a Markdown fenced block.
 - Multiple tabs, find and replace, undo and redo, configurable shortcuts and save prompts.
 - System, light and dark themes. Czech and English JSON translations.
 - Per-user Markdown file association registration in Settings on Windows and Linux.

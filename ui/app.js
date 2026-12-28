@@ -82,6 +82,24 @@
   rich.addEventListener('load',e=>{if(e.target.tagName==='IMG')invalidateScrollMap();},true);
   const tick = String.fromCharCode(96);
   const md = window.markdownit({html:true, linkify:false, typographer:false, breaks:false});
+  const defaultFenceRenderer=md.renderer.rules.fence;
+  md.renderer.rules.fence=(tokens,index,options,env,renderer)=>{
+    const token=tokens[index], info=token.info.trim().split(/\s+/)[0].toLowerCase();
+    if(info==='mermaid')return '<div class="mdedit-mermaid" data-source="'+md.utils.escapeHtml(token.content)+'">'+md.utils.escapeHtml(token.content)+'</div>';
+    return defaultFenceRenderer(tokens,index,options,env,renderer);
+  };
+  function configureMermaidTheme() {
+    const dark=prefs.theme==='dark' || prefs.theme==='system' && matchMedia('(prefers-color-scheme: dark)').matches;
+    mermaid.initialize({
+      startOnLoad:false,securityLevel:'strict',suppressErrorRendering:true,htmlLabels:false,
+      theme:dark?'dark':'default',
+      themeVariables:dark
+        ? {background:'#1d2431',primaryColor:'#293b59',primaryTextColor:'#e4e9f2',primaryBorderColor:'#79a5ff',lineColor:'#a2aec0',secondaryColor:'#202b3c',tertiaryColor:'#141923',mainBkg:'#293b59',secondBkg:'#202b3c',tertiaryBkg:'#1d2431',clusterBkg:'#202b3c',clusterBorder:'#64748b',edgeLabelBackground:'#202b3c',nodeTextColor:'#e4e9f2',textColor:'#e4e9f2',fontFamily:'Segoe UI, sans-serif'}
+        : {background:'#ffffff',primaryColor:'#e8efff',primaryTextColor:'#202b3c',primaryBorderColor:'#2563eb',lineColor:'#64748b',secondaryColor:'#f4f6fa',tertiaryColor:'#ffffff',mainBkg:'#e8efff',secondBkg:'#f4f6fa',tertiaryBkg:'#ffffff',clusterBkg:'#f4f6fa',clusterBorder:'#d6dce6',edgeLabelBackground:'#ffffff',nodeTextColor:'#202b3c',textColor:'#202b3c',fontFamily:'Segoe UI, sans-serif'},
+      flowchart:{htmlLabels:false,useMaxWidth:true}
+    });
+  }
+  let mermaidId=0;
   const turndown = new TurndownService({headingStyle:'atx', codeBlockStyle:'fenced', bulletListMarker:'-', emDelimiter:'*', strongDelimiter:'**'});
   turndown.use(turndownPluginGfm.gfm);
   turndown.addRule('fencedLanguage', {
@@ -98,6 +116,30 @@
     filter: n=>n.nodeName==='IMG' && n.hasAttribute('data-md-src'),
     replacement: (_,n)=>'!['+(n.getAttribute('alt')||'')+']('+n.getAttribute('data-md-src')+')'
   });
+  turndown.addRule('mermaidDiagram', {
+    filter:n=>n.nodeName==='DIV' && n.classList.contains('mdedit-mermaid') && n.hasAttribute('data-source'),
+    replacement:(_,n)=>'\n\n'+tick.repeat(3)+'mermaid\n'+(n.getAttribute('data-source')||'').replace(/\n+$/,'')+'\n'+tick.repeat(3)+'\n\n'
+  });
+  async function renderMermaid() {
+    for(const element of rich.querySelectorAll('.mdedit-mermaid')) {
+      const savedSource=element.getAttribute('data-source');
+      const sourceCode=savedSource===null?element.textContent:savedSource;
+      if(savedSource===null)element.setAttribute('data-source',sourceCode);
+      try {
+        const result=await mermaid.render('mdedit-mermaid-'+(++mermaidId),sourceCode);
+        if(!rich.contains(element) || element.getAttribute('data-source')!==sourceCode)continue;
+        element.innerHTML=DOMPurify.sanitize(result.svg);
+        element.setAttribute('role','img');
+        element.setAttribute('aria-label','Mermaid flowchart');
+        snapshotRich();invalidateScrollMap();
+        if(prefs.mode==='splitMode' && pane==='source')requestAnimationFrame(()=>syncScroll('source'));
+      } catch(error) {
+        if(!rich.contains(element) || element.getAttribute('data-source')!==sourceCode)continue;
+        element.classList.add('mermaid-error');
+        element.title=String(error.message||error);
+      }
+    }
+  }
   const formatGroups = [
     ['bold','italic','strike','code'],
     ['h1','h2','h3','h4','h5','h6','paragraph'],
@@ -174,6 +216,7 @@
     }
     richRange=null;
     snapshotRich();
+    renderMermaid();
     const path=doc() && doc().path;
     if(path) for(const img of rich.querySelectorAll('img')) {
       const src=img.getAttribute('src') || '';
@@ -280,7 +323,12 @@
     if (prefs.theme==='system') delete document.documentElement.dataset.theme;
     else document.documentElement.dataset.theme=prefs.theme;
     document.documentElement.lang=language();
+    configureMermaidTheme();
+    if(rich.isConnected && rich.querySelector('.mdedit-mermaid'))renderMermaid();
   }
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change',()=>{
+    if(prefs.theme==='system')updateTheme();
+  });
   function persist() {return rpc('state',{preferences:prefs,paths:docs.filter(d=>d.path).map(d=>d.path)});}
   function makeButton(action, label, icon) {
     const b=document.createElement('button'); b.dataset.action=action; b.textContent=icon || t(action);
@@ -391,7 +439,7 @@
     const info=document.createElement('p');info.textContent=t('version')+' '+version+' · '+t('author')+' Pavel Vraj · '+t('license')+' MIT';
     const link=document.createElement('a');link.href='https://github.com/pavelvraj/mdedit';link.textContent=t('sourceCode');
     link.onclick=e=>{e.preventDefault();rpc('sourcePage').catch(showError);};
-    const credits=document.createElement('p');credits.textContent=t('credits')+': Rust, Wry, Tao, markdown-it, Turndown, DOMPurify';
+    const credits=document.createElement('p');credits.textContent=t('credits')+': Rust, Wry, Tao, markdown-it, Turndown, DOMPurify, Mermaid';
     body.append(icon,title,info,link,credits);
     await modal(t('about'),body,[['close',true,true]]);
   }
@@ -586,6 +634,7 @@
     if(prefs.language!=='system'&&!languages[prefs.language])prefs.language='system';
     updateTheme();addDocs(data.documents);updateMode();
     if(data.errors.length)await showError(data.errors.join('\n'));
+    window.mdeditReady=true;
   }
   init().catch(showError);
 })();

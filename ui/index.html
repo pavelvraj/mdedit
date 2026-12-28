@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<style>/*STYLE*/</style></head>
+<link rel="stylesheet" href="/style.css"></head>
 <body>
 <header><span id="brandIcon">/*ICON*/</span><strong class="brand">M<span>D</span>edit</strong><nav id="files"></nav><button data-action="new" title="New">＋</button><button data-action="open" title="Open">▱</button><button data-action="save" title="Save">▣</button><button data-action="settings" title="Settings">⚙</button><button data-action="about" title="About">ⓘ</button></header>
 <section class="toolbar" id="toolbar"></section>
@@ -8,7 +8,6 @@
 <main id="workspace"><textarea id="source" spellcheck="false" aria-label="Markdown"></textarea><article id="rich" contenteditable="true" spellcheck="true" aria-label="Rich text"></article></main>
 <footer id="status"></footer>
 <dialog id="dialog"><form method="dialog" id="dialogForm"><h2 id="dialogTitle"></h2><div id="dialogBody"></div><div id="dialogButtons"></div></form></dialog>
-<script>/*MARKDOWN*/</script><script>/*TURNDOWN*/</script><script>/*GFM*/</script><script>/*PURIFY*/</script>
-<script>window.languages=/*LANGUAGES*/;</script>
-<script>/*APP*/</script>
+<script src="/vendor/markdown-it.min.js"></script><script src="/vendor/turndown.js"></script><script src="/vendor/turndown-plugin-gfm.js"></script><script src="/vendor/purify.min.js"></script><script src="/vendor/mermaid.min.js"></script>
+<script>window.languages={};</script><script src="/app.js"></script>
 </body></html>

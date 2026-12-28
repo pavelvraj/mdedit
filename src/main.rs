@@ -387,32 +387,40 @@ fn process(request: &Value, state: &mut State, args: &mut Vec<String>) -> Result
     }
 }
 
-fn script_fragment(s: &str) -> String {
-    s.replace("</script", "<\\/script")
+fn html() -> String {
+    include_str!("../ui/index.html").replace("/*ICON*/", include_str!("../assets/mdedit.svg"))
 }
 
-fn html() -> String {
-    include_str!("../ui/index.html")
-        .replace("/*STYLE*/", include_str!("../ui/style.css"))
-        .replace("/*ICON*/", include_str!("../assets/mdedit.svg"))
-        .replace(
-            "/*MARKDOWN*/",
-            &script_fragment(include_str!("../ui/vendor/markdown-it.min.js")),
-        )
-        .replace(
-            "/*TURNDOWN*/",
-            &script_fragment(include_str!("../ui/vendor/turndown.js")),
-        )
-        .replace(
-            "/*GFM*/",
-            &script_fragment(include_str!("../ui/vendor/turndown-plugin-gfm.js")),
-        )
-        .replace(
-            "/*PURIFY*/",
-            &script_fragment(include_str!("../ui/vendor/purify.min.js")),
-        )
-        .replace("/*LANGUAGES*/", "{}")
-        .replace("/*APP*/", &script_fragment(include_str!("../ui/app.js")))
+fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
+    let (mime, contents): (&str, &[u8]) = match path {
+        "/style.css" => ("text/css; charset=utf-8", include_bytes!("../ui/style.css")),
+        "/app.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/app.js"),
+        ),
+        "/vendor/markdown-it.min.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/vendor/markdown-it.min.js"),
+        ),
+        "/vendor/turndown.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/vendor/turndown.js"),
+        ),
+        "/vendor/turndown-plugin-gfm.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/vendor/turndown-plugin-gfm.js"),
+        ),
+        "/vendor/purify.min.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/vendor/purify.min.js"),
+        ),
+        "/vendor/mermaid.min.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/vendor/mermaid.min.js"),
+        ),
+        _ => return None,
+    };
+    Some((mime, contents))
 }
 
 enum UserEvent {
@@ -447,7 +455,30 @@ fn main() {
     }
     let window = builder.build(&event_loop).expect("Cannot create window");
     let webview_builder = WebViewBuilder::new()
-        .with_html(html())
+        .with_custom_protocol("mdedit".into(), |_webview_id, request| {
+            let path = request.uri().path();
+            if path == "/" || path == "/index.html" {
+                return wry::http::Response::builder()
+                    .header(wry::http::header::CONTENT_TYPE, "text/html; charset=utf-8")
+                    .body(html().into_bytes())
+                    .unwrap()
+                    .map(Into::into);
+            }
+            match asset(path) {
+                Some((mime, contents)) => wry::http::Response::builder()
+                    .header(wry::http::header::CONTENT_TYPE, mime)
+                    .body(contents.to_vec())
+                    .unwrap()
+                    .map(Into::into),
+                None => wry::http::Response::builder()
+                    .status(404)
+                    .header(wry::http::header::CONTENT_TYPE, "text/plain; charset=utf-8")
+                    .body(b"Not found".to_vec())
+                    .unwrap()
+                    .map(Into::into),
+            }
+        })
+        .with_url("mdedit://localhost/")
         .with_ipc_handler(move |req| {
             let _ = proxy.send_event(UserEvent::Ipc(req.body().clone()));
         });
@@ -522,6 +553,14 @@ mod tests {
         for language in [include_str!("../ui/en.json"), include_str!("../ui/cs.json")] {
             assert!(serde_json::from_str::<Value>(language).unwrap().is_object());
         }
+    }
+
+    #[test]
+    fn bundled_assets_include_offline_mermaid() {
+        assert!(asset("/vendor/mermaid.min.js").unwrap().1.len() > 2_000_000);
+        assert!(html().contains("src=\"/vendor/mermaid.min.js\""));
+        assert!(asset("/app.js").is_some());
+        assert!(asset("/not-an-application-file").is_none());
     }
     #[test]
     fn document_roundtrip() {
