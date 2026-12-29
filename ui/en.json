@@ -1,10 +1,11 @@
 {
-  "new":"New", "open":"Open", "save":"Save", "saveAs":"Save as", "closeTab":"Close tab", "quit":"Exit",
+  "new":"New", "open":"Open", "save":"Save", "saveAs":"Save as", "closeTab":"Close", "quit":"Exit", "print":"Print",
   "settings":"Settings", "undo":"Undo", "redo":"Redo", "cut":"Cut", "copy":"Copy", "paste":"Paste", "selectAll":"Select all", "find":"Find and replace",
-  "sourceMode":"Source", "splitMode":"Split", "richMode":"Rich text", "bold":"Bold", "italic":"Italic", "strike":"Strikethrough", "code":"Inline code",
+  "sourceMode":"Source", "splitMode":"Split", "richMode":"Rich text", "bold":"Bold", "italic":"Italic", "underline":"Underline", "strike":"Strikethrough", "code":"Inline code",
   "h1":"Heading 1", "h2":"Heading 2", "h3":"Heading 3", "h4":"Heading 4", "h5":"Heading 5", "h6":"Heading 6", "paragraph":"Paragraph",
   "link":"Link", "image":"Image", "quote":"Block quote", "ul":"Bulleted list", "ol":"Numbered list", "task":"Task list", "fence":"Code block",
-  "rule":"Horizontal rule", "table":"Table", "break":"Line break", "autoLink":"Automatic link", "escape":"Escape character", "html":"HTML block", "more":"More",
+  "rule":"Horizontal rule", "table":"Table", "addColumn":"Add column", "addRow":"Add row", "removeColumn":"Remove column", "removeRow":"Remove row", "break":"Line break", "autoLink":"Automatic link", "escape":"Escape character", "html":"HTML block", "style":"Paragraph style",
+  "addBlock":"Add block", "addSuccessor":"Add successor", "addPredecessor":"Add predecessor", "deleteBlock":"Delete block", "flowchart":"Flowchart", "flowchartRequired":"Place the cursor or selection inside a Mermaid flowchart.", "flowNodeRequired":"Select a flowchart block to edit.", "flowNodePrompt":"New flowchart block", "flowNodeType":"Block type", "flowNodeLabel":"Block text", "flowNodeLabelDefault":"New block", "rectNode":"Rectangle", "roundedNode":"Rounded rectangle", "stadiumNode":"Stadium", "diamondNode":"Diamond", "circleNode":"Circle", "hexagonNode":"Hexagon",
   "system":"System", "light":"Light", "dark":"Dark", "theme":"Theme", "language":"Language", "restore":"Open last opened files",
   "shortcuts":"Keyboard shortcuts", "associate":"Register Markdown file association", "associationDone":"Registration complete. Choose MDedit in Windows Default apps.",
   "associationLinux":"Registered. Choose MDedit as the default application for Markdown in your desktop settings.",
@@ -12,7 +13,7 @@
   "error":"Error", "url":"URL", "text":"Text", "alt":"Alternative text", "insert":"Insert", "search":"Find", "replace":"Replace", "replaceAll":"Replace all",
   "noMatch":"No match found.", "replaced":"Replacements", "words":"words", "characters":"characters", "file":"File", "shortcutConflict":"Shortcuts must be nonempty and unique.",
   "invalidShortcut":"Press a key combination, such as Ctrl+Shift+S.", "codeText":"code", "linkText":"link text", "imageText":"image description", "headingText":"Heading", "item":"Item",
-  "htmlText":"HTML", "tableRows":"Rows", "tableCols":"Columns", "registered":"File association registered",
+  "htmlText":"HTML", "tableRows":"Rows", "tableCols":"Columns", "tableRequired":"Place the cursor inside a table.", "chooseDataRow":"Select a table data row.", "lastTableColumn":"A table must have at least one column.", "lastTableRow":"A table must retain its header.", "registered":"File association registered",
   "about":"About", "associateAction":"File association", "version":"Version", "author":"Author", "license":"License",
   "sourceCode":"Source code on GitHub", "credits":"Credits", "close":"Close"
 }

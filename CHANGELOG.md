@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.6
+
+- Focus the editor after opening or switching files, and exit after closing the final file.
+- Rebuild the toolbar with text, document, mode, table and flowchart controls.
+- Preserve the cursor when changing the current line's Markdown style or inserting HTML.
+- Add table row and column actions and Mermaid node type, predecessor, successor and delete actions.
+- Keep Mermaid diagram colors in sync with light, dark and system themes.
+
 ## 0.1.5
 
 - Render fenced Mermaid flowcharts in rich-text previews and keep their Markdown source intact.
