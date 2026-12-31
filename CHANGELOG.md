@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+
+- Add offline syntax highlighting for source, configuration and script files.
+- Keep source, split and rich-text modes available for Markdown, HTML and RTF files.
+- Add basic, regex and multiline modes to Find and Replace.
+- Wrap toolbars when the window is too narrow and make New, Settings and table controls icon-only.
+- Add a configurable maximum width for file tabs.
+
 ## 0.1.6
 
 - Focus the editor after opening or switching files, and exit after closing the final file.

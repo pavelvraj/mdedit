@@ -292,7 +292,69 @@ fn process(request: &Value, state: &mut State, args: &mut Vec<String>) -> Result
         }
         "open" => {
             let paths = rfd::FileDialog::new()
-                .add_filter("Markdown", &["md", "markdown", "mdown", "txt"])
+                .add_filter("Markdown and text", &["md", "markdown", "mdown", "txt"])
+                .add_filter("HTML and RTF", &["html", "htm", "xhtml", "rtf"])
+                .add_filter(
+                    "Code and configuration",
+                    &[
+                        "rs",
+                        "js",
+                        "mjs",
+                        "cjs",
+                        "jsx",
+                        "ts",
+                        "tsx",
+                        "py",
+                        "pyw",
+                        "c",
+                        "h",
+                        "cc",
+                        "cpp",
+                        "cxx",
+                        "hpp",
+                        "cs",
+                        "go",
+                        "java",
+                        "kt",
+                        "kts",
+                        "swift",
+                        "rb",
+                        "php",
+                        "sh",
+                        "bash",
+                        "zsh",
+                        "ps1",
+                        "psm1",
+                        "bat",
+                        "cmd",
+                        "sql",
+                        "lua",
+                        "pl",
+                        "r",
+                        "scala",
+                        "xml",
+                        "svg",
+                        "css",
+                        "scss",
+                        "less",
+                        "json",
+                        "jsonc",
+                        "yaml",
+                        "yml",
+                        "toml",
+                        "ini",
+                        "cfg",
+                        "conf",
+                        "properties",
+                        "env",
+                        "diff",
+                        "patch",
+                        "mk",
+                        "gradle",
+                        "vue",
+                        "svelte",
+                    ],
+                )
                 .add_filter("All files", &["*"])
                 .pick_files()
                 .unwrap_or_default();
@@ -314,6 +376,12 @@ fn process(request: &Value, state: &mut State, args: &mut Vec<String>) -> Result
             if path.is_none() || request["as"].as_bool().unwrap_or(false) {
                 let mut dialog = rfd::FileDialog::new()
                     .add_filter("Markdown", &["md"])
+                    .add_filter("HTML and RTF", &["html", "rtf"])
+                    .add_filter(
+                        "Code and configuration",
+                        &["rs", "js", "py", "ini", "json", "yaml", "toml", "sh", "ps1"],
+                    )
+                    .add_filter("All files", &["*"])
                     .set_file_name("document.md");
                 if let Some(ref p) = path {
                     if let Some(parent) = p.parent() {
@@ -417,6 +485,38 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
         "/vendor/mermaid.min.js" => (
             "text/javascript; charset=utf-8",
             include_bytes!("../ui/vendor/mermaid.min.js"),
+        ),
+        "/vendor/highlight.min.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/vendor/highlight.min.js"),
+        ),
+        "/vendor/highlight-powershell.min.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/vendor/highlight-powershell.min.js"),
+        ),
+        "/vendor/highlight-dos.min.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/vendor/highlight-dos.min.js"),
+        ),
+        "/vendor/highlight-scala.min.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/vendor/highlight-scala.min.js"),
+        ),
+        "/vendor/highlight-groovy.min.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/vendor/highlight-groovy.min.js"),
+        ),
+        "/vendor/highlight-dockerfile.min.js" => (
+            "text/javascript; charset=utf-8",
+            include_bytes!("../ui/vendor/highlight-dockerfile.min.js"),
+        ),
+        "/vendor/highlight-github.min.css" => (
+            "text/css; charset=utf-8",
+            include_bytes!("../ui/vendor/highlight-github.min.css"),
+        ),
+        "/vendor/highlight-github-dark.min.css" => (
+            "text/css; charset=utf-8",
+            include_bytes!("../ui/vendor/highlight-github-dark.min.css"),
         ),
         _ => return None,
     };

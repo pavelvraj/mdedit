@@ -11,6 +11,7 @@
   "associationLinux":"Registrace dokončena. Vyberte MDedit jako výchozí aplikaci pro Markdown v nastavení prostředí.",
   "apply":"Použít", "cancel":"Zrušit", "discard":"Zahodit", "unsaved":"Neuložené změny", "saveQuestion":"Uložit změny v", "untitled":"Nepojmenovaný",
   "error":"Chyba", "url":"URL", "text":"Text", "alt":"Alternativní text", "insert":"Vložit", "search":"Najít", "replace":"Nahradit", "replaceAll":"Nahradit vše",
+  "findMode":"Režim hledání", "basicMode":"Základní", "regexMode":"Regex", "advancedMode":"Rozšířený", "regexFlags":"Příznaky regexu", "tabMaxWidth":"Maximální šířka záložky (px)",
   "noMatch":"Nenalezena shoda.", "replaced":"Počet náhrad", "words":"slov", "characters":"znaků", "file":"Soubor", "shortcutConflict":"Zkratky musí být vyplněné a jedinečné.",
   "invalidShortcut":"Stiskněte kombinaci kláves, například Ctrl+Shift+S.", "codeText":"kód", "linkText":"text odkazu", "imageText":"popis obrázku", "headingText":"Nadpis", "item":"Položka",
   "htmlText":"HTML", "tableRows":"Řádky", "tableCols":"Sloupce", "tableRequired":"Kurzor musí být uvnitř tabulky.", "chooseDataRow":"Vyberte datový řádek tabulky.", "lastTableColumn":"Tabulka musí mít alespoň jeden sloupec.", "lastTableRow":"Tabulka musí zachovat záhlaví.", "registered":"Přípona zaregistrována",

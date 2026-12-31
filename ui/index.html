@@ -1,13 +1,14 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<link rel="stylesheet" href="/style.css"></head>
+<link rel="stylesheet" href="/style.css"><link id="highlightLightTheme" rel="stylesheet" href="/vendor/highlight-github.min.css"><link id="highlightDarkTheme" rel="stylesheet" href="/vendor/highlight-github-dark.min.css" disabled></head>
 <body>
 <header><button class="brandButton" data-action="about" aria-label="About"><span id="brandIcon">/*ICON*/</span><strong class="brand">M<span>D</span>edit</strong></button><nav id="files"></nav><button data-action="new" title="New"></button><button data-action="settings" title="Settings"></button></header>
 <section class="toolbar primaryToolbar" id="primaryToolbar"></section>
 <section class="toolbar formattingToolbar" id="formattingToolbar"></section>
-<main id="workspace"><textarea id="source" spellcheck="false" aria-label="Markdown"></textarea><article id="rich" contenteditable="true" spellcheck="true" aria-label="Rich text"></article></main>
+<main id="workspace"><div id="sourcePane"><pre id="highlighted" aria-hidden="true"></pre><textarea id="source" spellcheck="false" aria-label="Source text"></textarea></div><article id="rich" contenteditable="true" spellcheck="true" aria-label="Rich text"></article></main>
 <footer id="status"></footer>
 <dialog id="dialog"><form method="dialog" id="dialogForm"><h2 id="dialogTitle"></h2><div id="dialogBody"></div><div id="dialogButtons"></div></form></dialog>
 <script src="/vendor/markdown-it.min.js"></script><script src="/vendor/turndown.js"></script><script src="/vendor/turndown-plugin-gfm.js"></script><script src="/vendor/purify.min.js"></script><script src="/vendor/mermaid.min.js"></script>
+<script src="/vendor/highlight.min.js"></script><script src="/vendor/highlight-powershell.min.js"></script><script src="/vendor/highlight-dos.min.js"></script><script src="/vendor/highlight-scala.min.js"></script><script src="/vendor/highlight-groovy.min.js"></script><script src="/vendor/highlight-dockerfile.min.js"></script>
 <script>window.languages={};</script><script src="/app.js"></script>
 </body></html>

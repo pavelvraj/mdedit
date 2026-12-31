@@ -1,5 +1,6 @@
 param(
     [switch]$Release,
+    [string]$Version,
     [string]$BuildRoot = 'C:\Temp\MDedit-Build'
 )
 $ErrorActionPreference = 'Stop'
@@ -14,7 +15,12 @@ if ($Release) {
     $content = [IO.File]::ReadAllText($manifest)
     $match = [regex]::Match($content, '(?m)^version = "(\d+)\.(\d+)\.(\d+)"')
     if (!$match.Success) { throw 'Package version not found.' }
-    $version = '{0}.{1}.{2}' -f $match.Groups[1].Value, $match.Groups[2].Value, ([int]$match.Groups[3].Value + 1)
+    if ($Version) {
+        if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Version must use major.minor.patch format.' }
+        $version = $Version
+    } else {
+        $version = '{0}.{1}.{2}' -f $match.Groups[1].Value, $match.Groups[2].Value, ([int]$match.Groups[3].Value + 1)
+    }
     $content = $content.Remove($match.Index, $match.Length).Insert($match.Index, 'version = "' + $version + '"')
     [IO.File]::WriteAllText($manifest, $content, $utf8)
 }
