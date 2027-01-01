@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.3
+
+- Turn off code formatting for the current line while preserving the rest of the code block, and insert RichText code newlines on the first Enter.
+- Keep RichText table row and column changes as valid Markdown tables with a header and separator row.
+- Escape Markdown punctuation in the selection and explain the Escape character action in its tooltip.
+
 ## 0.2.2
 
 - Keep Mermaid code fences valid while adding flowchart blocks and place new diagrams at the active cursor.
