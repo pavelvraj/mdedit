@@ -11,7 +11,7 @@
   "associationLinux":"Registered. Choose MDedit as the default application for Markdown in your desktop settings.",
   "apply":"Apply", "cancel":"Cancel", "discard":"Discard", "unsaved":"Unsaved changes", "saveQuestion":"Save changes to", "untitled":"Untitled",
   "error":"Error", "url":"URL", "text":"Text", "alt":"Alternative text", "insert":"Insert", "search":"Find", "replace":"Replace", "replaceAll":"Replace all",
-  "findMode":"Find mode", "basicMode":"Basic", "regexMode":"Regex", "advancedMode":"Advanced", "regexFlags":"Regex flags", "tabMaxWidth":"Maximum tab width (px)",
+  "findMode":"Find mode", "basicMode":"Basic", "regexMode":"Regex", "advancedMode":"Advanced", "regexFlags":"Regex flags", "allFiles":"Across all files", "tabMaxWidth":"Maximum tab width (px)",
   "noMatch":"No match found.", "replaced":"Replacements", "words":"words", "characters":"characters", "file":"File", "shortcutConflict":"Shortcuts must be nonempty and unique.",
   "invalidShortcut":"Press a key combination, such as Ctrl+Shift+S.", "codeText":"code", "linkText":"link text", "imageText":"image description", "headingText":"Heading", "item":"Item",
   "htmlText":"HTML", "tableRows":"Rows", "tableCols":"Columns", "tableRequired":"Place the cursor inside a table.", "chooseDataRow":"Select a table data row.", "lastTableColumn":"A table must have at least one column.", "lastTableRow":"A table must retain its header.", "registered":"File association registered",

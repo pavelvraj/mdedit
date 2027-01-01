@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.2
+
+- Keep Mermaid code fences valid while adding flowchart blocks and place new diagrams at the active cursor.
+- Add cross-file Find and Replace, keyboard mode switching and wider search fields.
+- Keep RichText tables roomy and show the active cell; toggle code, quotes, lists and task lists off from the current block.
+- Preserve edited RichText code blocks and remove decorative borders from headings.
+- Update Open, Print and Close toolbar icons.
+
 ## 0.2.1
 
 - Create a Mermaid flowchart with its first node when Add Block is used outside an existing diagram.
