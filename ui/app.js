@@ -816,7 +816,7 @@
     applyMarkdownEdit(ctx.start,ctx.end,text,text.length,text.length);
   }
   function flowNodeEntries(code) {
-    const entries=[],reserved=new Set(['flowchart','graph','td','tb','lr','rl','bt','subgraph','end','direction']),re=/\b([A-Za-z_][A-Za-z0-9_-]*)\s*(?=\[|\(|\{|--|==|-\.|<--|$)/gm;let match;
+    const entries=[],reserved=new Set(['flowchart','graph','td','tb','lr','rl','bt','subgraph','end','direction']),re=/\b([A-Za-z_][A-Za-z0-9_-]*)\s*(?=\[|\(|\{|>|--|==|-\.|<--|$)/gm;let match;
     while((match=re.exec(code)))if(!reserved.has(match[1].toLowerCase()) && !entries.some(entry=>entry.id===match[1]))entries.push({id:match[1],start:match.index,end:match.index+match[1].length});
     return entries;
   }
@@ -848,9 +848,51 @@
     const ids=flowNodeEntries(block.content);if(!id)id=ids[0]&&ids[0].id;
     return {block,id};
   }
+  function nodeTypePicker(parent,types) {
+    const grid=document.createElement('div');grid.className='flowNodeGrid';grid.setAttribute('role','radiogroup');grid.setAttribute('aria-label',t('flowNodeType'));
+    let selected='rect';
+    const choices=[];
+    const shape=(tag,attrs={})=>{const el=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [key,value] of Object.entries(attrs))el.setAttribute(key,value);el.classList.add('flowShape');return el;};
+    for(const [kind,label] of types) {
+      const button=document.createElement('button');button.type='button';button.className='flowNodeChoice';button.setAttribute('role','radio');button.setAttribute('aria-checked',String(kind===selected));
+      const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 100 48');svg.setAttribute('aria-hidden','true');
+      const add=(...elements)=>elements.forEach(element=>svg.append(element));
+      if(kind==='rect')add(shape('rect',{x:10,y:7,width:80,height:34,rx:2}));
+      else if(kind==='rounded')add(shape('rect',{x:10,y:7,width:80,height:34,rx:10}));
+      else if(kind==='stadium')add(shape('rect',{x:10,y:7,width:80,height:34,rx:17}));
+      else if(kind==='diamond')add(shape('polygon',{points:'50,4 94,24 50,44 6,24'}));
+      else if(kind==='circle')add(shape('ellipse',{cx:50,cy:24,rx:21,ry:19}));
+      else if(kind==='doubleCircle')add(shape('ellipse',{cx:50,cy:24,rx:23,ry:21}),shape('ellipse',{cx:50,cy:24,rx:18,ry:16}));
+      else if(kind==='ellipse')add(shape('ellipse',{cx:50,cy:24,rx:38,ry:17}));
+      else if(kind==='hexagon')add(shape('polygon',{points:'21,6 79,6 94,24 79,42 21,42 6,24'}));
+      else if(kind==='subroutine')add(shape('rect',{x:10,y:7,width:80,height:34,rx:2}),shape('path',{d:'M20 8V40 M80 8V40',fill:'none'}));
+      else if(kind==='database')add(shape('path',{d:'M15 10 C15 3 85 3 85 10 V38 C85 45 15 45 15 38 Z'}),shape('path',{d:'M15 10 C15 17 85 17 85 10 M15 24 C15 31 85 31 85 24',fill:'none'}));
+      else if(kind==='parallelogram')add(shape('polygon',{points:'24,7 94,7 76,41 6,41'}));
+      else if(kind==='parallelogramAlt')add(shape('polygon',{points:'6,7 76,7 94,41 24,41'}));
+      else if(kind==='trapezoid')add(shape('polygon',{points:'20,7 80,7 94,41 6,41'}));
+      else if(kind==='trapezoidAlt')add(shape('polygon',{points:'6,7 94,7 80,41 20,41'}));
+      else if(kind==='asymmetric')add(shape('polygon',{points:'8,7 74,7 94,24 74,41 8,41'}));
+      const sample=shape('text',{x:50,y:28,'text-anchor':'middle'});sample.textContent='Aa';add(sample);
+      const caption=document.createElement('span');caption.textContent=t(label);button.append(svg,caption);
+      button.onclick=()=>{selected=kind;for(const choice of choices)choice.setAttribute('aria-checked',String(choice===button));};
+      choices.push(button);grid.append(button);
+    }
+    parent.append(grid);return ()=>selected;
+  }
+  function flowNodeDefinition(type,label) {
+    const safe=label.replace(/\\/g,'\\\\').replace(/"/g,'\\"').replace(/\n/g,' ');
+    const quoted='"'+safe+'"',slash='\\';
+    const shapes={
+      rect:'['+quoted+']',rounded:'('+quoted+')',stadium:'(['+quoted+'])',diamond:'{'+quoted+'}',circle:'(('+quoted+'))',doubleCircle:'((('+quoted+')))',
+      ellipse:'(-'+quoted+'-)',hexagon:'{{'+quoted+'}}',subroutine:'[['+quoted+']]',database:'[('+quoted+')]',parallelogram:'[/'+quoted+'/]',
+      parallelogramAlt:'['+slash+quoted+slash+']',trapezoid:'[/'+quoted+slash+']',trapezoidAlt:'['+slash+quoted+'/]',asymmetric:'>'+safe+']'
+    };
+    return shapes[type]||shapes.rect;
+  }
   async function editFlow(action) {
     const active=activeFlow();
-    if(!active)return modal(t('flowchart'),t('flowchartRequired'),[['apply',true,true]]);
+    const createChart=!active&&action==='addBlock';
+    if(!active&&!createChart)return modal(t('flowchart'),t('flowchartRequired'),[['apply',true,true]]);
     if(action==='deleteBlock' && !active.id)return modal(t('flowchart'),t('flowNodeRequired'),[['apply',true,true]]);
     if(action==='deleteBlock') {
       const escaped=active.id.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
@@ -859,14 +901,24 @@
       replaceFlow(active.block,lines.join('\n'),active.id);return;
     }
     const body=document.createElement('div');
-    const types=[['rect',t('rectNode')],['rounded',t('roundedNode')],['stadium',t('stadiumNode')],['diamond',t('diamondNode')],['circle',t('circleNode')],['hexagon',t('hexagonNode')]];
-    const type=selectField(body,'flowNodeType','rect',types),label=field(body,'flowNodeLabel',t('flowNodeLabelDefault'));
+    const types=[['rect','rectNode'],['rounded','roundedNode'],['stadium','stadiumNode'],['diamond','diamondNode'],['circle','circleNode'],['doubleCircle','doubleCircleNode'],['ellipse','ellipseNode'],['hexagon','hexagonNode'],['subroutine','subroutineNode'],['database','databaseNode'],['parallelogram','parallelogramNode'],['parallelogramAlt','parallelogramAltNode'],['trapezoid','trapezoidNode'],['trapezoidAlt','trapezoidAltNode'],['asymmetric','asymmetricNode']];
+    const selectedType=nodeTypePicker(body,types),label=field(body,'flowNodeLabel',t('flowNodeLabelDefault'));
     if(!await modal(t('flowNodePrompt'),body,[['cancel',false],['insert',true,true]]))return;
-    const code=active.block.content,existing=new Set(flowNodeEntries(code).map(entry=>entry.id));let n=1,id;
+    const code=active?active.block.content:'',existing=new Set(flowNodeEntries(code).map(entry=>entry.id));let n=1,id;
     do{id='mdeditNode'+n++;}while(existing.has(id));
     const text=label.value.trim()||t('flowNodeLabelDefault');
-    const safe=text.replace(/\\/g,'\\\\').replace(/"/g,'\\"').replace(/\n/g,' ');
-    const shape={rect:'["'+safe+'"]',rounded:'("'+safe+'")',stadium:'(["'+safe+'"])',diamond:'{"'+safe+'"}',circle:'(("'+safe+'"))',hexagon:'{{"'+safe+'"}}'}[type.value];
+    const shape=flowNodeDefinition(selectedType(),text);
+    if(createChart) {
+      const documentText=doc().text;
+      const start=pane==='source'?source.selectionStart:doc().sel[0],end=pane==='source'?source.selectionEnd:doc().sel[1];
+      const before=documentText.slice(0,start),after=documentText.slice(end);
+      const prefix=!before?'':before.endsWith('\n\n')?'':before.endsWith('\n')?'\n':'\n\n';
+      const suffix=!after?'':after.startsWith('\n\n')?'':after.startsWith('\n')?'\n':'\n\n';
+      const snippet=prefix+'```mermaid\nflowchart TD\n    '+id+shape+'\n```'+suffix;
+      applyMarkdownEdit(start,end,snippet,snippet.length,snippet.length);
+      const blocks=mermaidBlocks(doc().text),index=blocks.findIndex(block=>block.start<=start+prefix.length&&block.closeEnd>=start+prefix.length);
+      selectedFlow={document:doc(),diagramIndex:Math.max(0,index),id};return;
+    }
     const nodes=flowNodeEntries(code),current=active.id||nodes[0]?.id;
     if(!current)return modal(t('flowchart'),t('flowNodeRequired'),[['apply',true,true]]);
     const contentLines=code.split('\n');

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.1
+
+- Create a Mermaid flowchart with its first node when Add Block is used outside an existing diagram.
+- Show visual previews for flowchart node types and add database, subroutine, ellipse, parallelogram and trapezoid shapes.
+
 ## 0.2.0
 
 - Add offline syntax highlighting for source, configuration and script files.
