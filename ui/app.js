@@ -189,7 +189,8 @@
         if(!edge||!diagram.contains(edge)||edge.contains(event.relatedTarget))return;
         const endpoints=flowEdgeEndpoints(edge,diagram.getAttribute('data-source')||'');if(!endpoints)return;
         diagram.querySelector('.mdedit-flow-edge-remove')?.remove();
-        const button=document.createElement('button');button.type='button';button.className='mdedit-flow-edge-remove';button.textContent='×';button.title=t('flowDisconnect');button.setAttribute('aria-label',t('flowDisconnect'));
+        const button=document.createElement('button');button.type='button';button.className='mdedit-flow-edge-remove';button.textContent='×';button.title=t('flowDisconnect');button.setAttribute('aria-label',t('flowDisconnect'));button.contentEditable='false';
+        button.addEventListener('pointerdown',click=>click.preventDefault());
         const edgeRect=edge.getBoundingClientRect(),diagramRect=diagram.getBoundingClientRect();
         button.style.left=(edgeRect.left-diagramRect.left+diagram.scrollLeft+edgeRect.width/2)+'px';
         button.style.top=(edgeRect.top-diagramRect.top+diagram.scrollTop+edgeRect.height/2)+'px';
@@ -200,12 +201,13 @@
     }
     let control=diagram.querySelector(':scope > .mdedit-flow-connect');
     if(!control) {
-      control=document.createElement('button');control.type='button';control.className='mdedit-flow-connect';control.textContent='⬇';control.title=t('flowConnect');control.setAttribute('aria-label',t('flowConnect'));
+      control=document.createElement('button');control.type='button';control.className='mdedit-flow-connect';control.textContent='⬇';control.title=t('flowConnect');control.setAttribute('aria-label',t('flowConnect'));control.contentEditable='false';
+      control.addEventListener('pointerdown',event=>event.preventDefault());
       control.onclick=event=>{
         event.preventDefault();event.stopPropagation();
         if(!selectedFlow||selectedFlow.document!==doc()||selectedFlow.diagramIndex!==diagramIndex||!selectedFlow.id)return;
         pendingFlowLink={document:doc(),diagramIndex,from:selectedFlow.id};
-        control.classList.add('armed');rich.focus();
+        control.classList.add('armed');
       };
       diagram.append(control);
     }
@@ -215,8 +217,10 @@
     active.classList.add('mdedit-flow-active');control.hidden=false;
     if(pendingFlowLink&&pendingFlowLink.document===doc()&&pendingFlowLink.diagramIndex===diagramIndex)control.classList.add('armed');else control.classList.remove('armed');
     const nodeRect=active.getBoundingClientRect(),diagramRect=diagram.getBoundingClientRect();
-    control.style.left=(nodeRect.left-diagramRect.left+diagram.scrollLeft+nodeRect.width/2)+'px';
-    control.style.top=(nodeRect.bottom-diagramRect.top+diagram.scrollTop-6)+'px';
+    const controlSize=26;
+    control.style.left=(nodeRect.right-diagramRect.left+diagram.scrollLeft-controlSize/2)+'px';
+    control.style.top=(nodeRect.bottom-diagramRect.top+diagram.scrollTop+controlSize/2+5)+'px';
+    updateFlowArrowTransparency();
   }
   function appendFlowConnection(diagramIndex,from,to) {
     const block=mermaidBlocks(doc().text)[diagramIndex];if(!block)return;
@@ -255,7 +259,7 @@
     addColumn:'Ctrl+Alt+Shift+C',addRow:'Ctrl+Alt+Shift+R',removeColumn:'Ctrl+Alt+Shift+X',removeRow:'Ctrl+Alt+Shift+Delete',
     addBlock:'Ctrl+Alt+Shift+B',addSuccessor:'Ctrl+Alt+Shift+Down',addPredecessor:'Ctrl+Alt+Shift+Up',deleteBlock:'Ctrl+Alt+Shift+Backspace'
   };
-  let prefs = {theme:'system',language:'system',restore:false,mode:'splitMode',tabMaxWidth:220,editorZoom:100,findAllFiles:false,singleInstance:false,shortcuts:{...defaults}};
+  let prefs = {theme:'system',language:'system',restore:false,mode:'splitMode',tabMaxWidth:220,editorZoom:100,findAllFiles:false,singleInstance:false,flowArrowTransparency:80,shortcuts:{...defaults}};
   let languages = {}, systemLocale = 'en', version = '', platform = '', docs = [], current = -1, pane = 'source', richRange = null, richSnapshot = null, richCell = null, selectedFlow = null, pendingFlowLink = null, zoomWheelRemainder = 0, closing = false, seq = 0;
   const pending = new Map();
   function rpc(op, data={}) {
@@ -285,6 +289,10 @@
   function changeEditorZoom(direction) {
     prefs.editorZoom=Math.max(60,Math.min(200,(Number(prefs.editorZoom)||100)+direction*10));
     updateEditorZoom();persist().catch(showError);
+  }
+  function updateFlowArrowTransparency() {
+    const transparency=Math.max(0,Math.min(100,Number(prefs.flowArrowTransparency??80)));
+    rich.querySelectorAll('.mdedit-flow-connect').forEach(button=>button.style.opacity=String(1-transparency/100));
   }
   const doc = () => docs[current];
   const name = d => d.path ? d.path.split(/[\\/]/).pop() : t('untitled') + ' ' + d.number;
@@ -848,6 +856,7 @@
     const lang=selectField(body,'language',prefs.language,[['system',t('system')],...Object.keys(languages).sort().map(x=>[x,x==='cs'?'Čeština':x==='en'?'English':x])]);
     const restore=field(body,'restore','','checkbox');restore.checked=prefs.restore;
     const singleInstance=field(body,'singleInstance','','checkbox');singleInstance.checked=Boolean(prefs.singleInstance);
+    const flowArrowTransparency=field(body,'flowArrowTransparency',String(prefs.flowArrowTransparency??80),'number');flowArrowTransparency.min=0;flowArrowTransparency.max=100;flowArrowTransparency.step=5;
     const tabWidth=field(body,'tabMaxWidth',String(prefs.tabMaxWidth||220),'number');tabWidth.min=100;tabWidth.max=600;tabWidth.step=10;
     const assoc=document.createElement('button');assoc.type='button';assoc.textContent=t('associate');
     assoc.onclick=()=>rpc('associate').then(()=>{assoc.textContent=t(platform==='linux'?'associationLinux':'associationDone');}).catch(e=>{assoc.textContent=e.message;});
@@ -870,8 +879,8 @@
     const shortcuts=Object.fromEntries(Object.entries(inputs).map(([a,i])=>[a,i.value]));
     const values=Object.values(shortcuts);
     if(values.some(x=>!x) || new Set(values).size!==values.length) {await modal(t('settings'),t('shortcutConflict'),[['apply',true,true]]);return settings();}
-    prefs={...prefs,theme:theme.value,language:lang.value,restore:restore.checked,singleInstance:singleInstance.checked,tabMaxWidth:Math.max(100,Math.min(600,Number(tabWidth.value)||220)),shortcuts};
-    updateTheme();updateEditorZoom();renderChrome();await persist();
+    prefs={...prefs,theme:theme.value,language:lang.value,restore:restore.checked,singleInstance:singleInstance.checked,flowArrowTransparency:Math.max(0,Math.min(100,Number(flowArrowTransparency.value)||0)),tabMaxWidth:Math.max(100,Math.min(600,Number(tabWidth.value)||220)),shortcuts};
+    updateTheme();updateEditorZoom();updateFlowArrowTransparency();renderChrome();await persist();
   }
   async function about() {
     const body=document.createElement('div');body.className='aboutContent';
@@ -1699,7 +1708,7 @@
     prefs.editorZoom=Math.max(60,Math.min(200,Number(prefs.editorZoom)||100));
     if(!['sourceMode','splitMode','richMode'].includes(prefs.mode))prefs.mode='splitMode';
     if(prefs.language!=='system'&&!languages[prefs.language])prefs.language='system';
-    updateTheme();updateEditorZoom();addDocs(data.documents);updateMode();
+    updateTheme();updateEditorZoom();updateFlowArrowTransparency();addDocs(data.documents);updateMode();
     if(data.errors.length)await showError(data.errors.join('\n'));
     window.mdeditReady=true;
     window.ipc.postMessage(JSON.stringify({op:'ready'}));

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.5
+
+- Move the Mermaid connection helper to the lower right edge of its node, shrink it and prevent it from receiving editable text.
+- Add a persistent arrow transparency setting, defaulting to 80%.
+- Match multiline Find and Replace fields to the other inputs, including their focus outline.
+
 ## 0.2.4
 
 - Add persistent editor text zoom with Ctrl+Plus, Ctrl+Minus and Ctrl+mouse wheel.
