@@ -166,6 +166,53 @@
     const actual=ids.find(candidate=>candidate===id);
     return actual?Array.from(diagram.querySelectorAll('g.node')).find(group=>group.id&&group.id.startsWith('flowchart-'+actual+'-'))||null:null;
   }
+  function flowNodeId(group,sourceCode) {
+    if(!group)return null;
+    const ids=flowNodeEntries(sourceCode).map(entry=>entry.id);
+    return group.getAttribute('data-mdedit-flow-id')||ids.find(id=>group.id&&group.id.startsWith('flowchart-'+id+'-'))||null;
+  }
+  function flowLabelRange(code,id) {
+    const escaped=id.replace(/[.*+?^${}()|[\]\\]/g,'\\$&'),references=new RegExp('(^|[^A-Za-z0-9_-])'+escaped+'(?=$|[^A-Za-z0-9_-])','gm');
+    const shapes=[['([','])',false],['(((',')))',false],['((', '))',false],['[[',']]',false],['{{','}}',false],['[(',')]',false],['[/','/]',false],['[\\','\\]',false],['(-','-)',false],['[',']',false],['(',')',false],['{','}',false],['>',']',true]];
+    let match;
+    while((match=references.exec(code))) {
+      let position=match.index+match[1].length+id.length;
+      while(code[position]===' '||code[position]==='\t')position++;
+      let shape=shapes.find(([opening])=>code.startsWith(opening,position));if(!shape)continue;
+      position+=shape[0].length;while(code[position]===' '||code[position]==='\t')position++;
+      const lineEnd=code.indexOf('\n',position),limit=lineEnd<0?code.length:lineEnd,quote=code[position];
+      if(quote==='"'||quote==="'") {
+        for(let end=position+1;end<limit;end++)if(code[end]===quote) {
+          let slashes=0;for(let back=end-1;back>position&&code[back]==='\\';back--)slashes++;
+          if(slashes%2===0)return {start:position+1,end,quote,raw:shape[2]};
+        }
+      }
+      const close=code.indexOf(shape[1],position);
+      if(close>=position&&close<limit)return {start:position,end:close,quote:null,raw:shape[2]};
+    }
+    return null;
+  }
+  function replaceFlowNodeLabel(code,id,value) {
+    const range=flowLabelRange(code,id);if(!range)return code;
+    const label=String(value).replace(/\u200b/g,'').replace(/\s+/g,' ').trim();let replacement;
+    if(range.quote)replacement=label.replace(/\\/g,'\\\\').replace(new RegExp(range.quote==='"'?'"':"'",'g'),'\\'+range.quote);
+    else if(range.raw)replacement=label.replace(/\]/g,'\\]');
+    else replacement='"'+label.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
+    return code.slice(0,range.start)+replacement+code.slice(range.end);
+  }
+  function syncRichFlowLabel(target) {
+    const element=target instanceof Element?target:target&&target.parentElement;
+    const selectionNode=window.getSelection()?.anchorNode,selectionElement=selectionNode instanceof Element?selectionNode:selectionNode&&selectionNode.parentElement;
+    const editor=(element&&element.closest('.mdedit-flow-label-editor'))||(selectionElement&&selectionElement.closest('.mdedit-flow-label-editor'));
+    const diagram=editor&&editor.closest('.mdedit-mermaid');
+    if(!editor||!diagram)return null;
+    const code=diagram.getAttribute('data-source')||'',id=editor.dataset.flowId,diagramIndex=Array.from(rich.querySelectorAll('.mdedit-mermaid')).indexOf(diagram);
+    if(!id||diagramIndex<0)return null;
+    const updated=replaceFlowNodeLabel(code,id,editor.textContent||'');
+    if(updated===code)return null;
+    diagram.setAttribute('data-source',updated);selectedFlow={document:doc(),diagramIndex,id};
+    return diagram;
+  }
   function flowEdgeEndpoints(edge,sourceCode) {
     const ids=flowNodeEntries(sourceCode).map(entry=>entry.id),classes=Array.from(edge.classList);
     const start=classes.find(value=>value.startsWith('LS-')),end=classes.find(value=>value.startsWith('LE-'));
@@ -178,7 +225,13 @@
     const connector='\\s*(?:\\|[^|\\n]*\\|\\s*)?(?:<-->|<==>|-->|---|==>|===|-\\.->|\\.->|--o|--x|o-->|x-->|<--|<==)(?:\\s*\\|[^|\\n]*\\|)?\\s*';
     return new RegExp('('+node(from)+')'+connector+'('+node(to)+')');
   }
-  function installFlowchartControls(diagram,sourceCode) {
+  function clearFlowLabelEditor(diagram) {
+    const editor=diagram.querySelector(':scope > .mdedit-flow-label-editor');if(!editor)return;
+    const group=flowNodeGroup(diagram,editor.dataset.flowId,diagram.getAttribute('data-source')||''),label=group&&group.querySelector('.nodeLabel');
+    if(label){label.style.removeProperty('visibility');if(!label.getAttribute('style')?.trim())label.removeAttribute('style');label.removeAttribute('data-mdedit-flow-label-hidden');}
+    editor.remove();
+  }
+  function installFlowchartControls(diagram,sourceCode,focusLabelEditor=false) {
     diagram.style.position='relative';
     const diagramIndex=Array.from(rich.querySelectorAll('.mdedit-mermaid')).indexOf(diagram);
     if(!diagram.dataset.flowUiHooks) {
@@ -213,14 +266,30 @@
     }
     const active=selectedFlow&&selectedFlow.document===doc()&&selectedFlow.diagramIndex===diagramIndex?flowNodeGroup(diagram,selectedFlow.id,sourceCode):null;
     diagram.querySelectorAll('g.node.mdedit-flow-active').forEach(node=>node.classList.remove('mdedit-flow-active'));
-    if(!active){control.hidden=true;return;}
+    if(!active){control.hidden=true;clearFlowLabelEditor(diagram);return;}
     active.classList.add('mdedit-flow-active');control.hidden=false;
     if(pendingFlowLink&&pendingFlowLink.document===doc()&&pendingFlowLink.diagramIndex===diagramIndex)control.classList.add('armed');else control.classList.remove('armed');
     const nodeRect=active.getBoundingClientRect(),diagramRect=diagram.getBoundingClientRect();
     const controlSize=26;
-    control.style.left=(nodeRect.right-diagramRect.left+diagram.scrollLeft-controlSize/2)+'px';
-    control.style.top=(nodeRect.bottom-diagramRect.top+diagram.scrollTop+controlSize/2+5)+'px';
+    // Keep the helper fully outside the node, below its right edge. The diagram
+    // already reserves 12px of bottom padding, so this placement avoids adding
+    // a scroll area while keeping the button clear of the label.
+    control.style.left=(nodeRect.right-diagramRect.left+diagram.scrollLeft+controlSize/2+4)+'px';
+    control.style.top=(nodeRect.bottom-diagramRect.top+diagram.scrollTop-1)+'px';
     updateFlowArrowTransparency();
+    if(focusLabelEditor) {
+      let editor=diagram.querySelector(':scope > .mdedit-flow-label-editor');
+      if(editor&&editor.dataset.flowId!==selectedFlow.id){clearFlowLabelEditor(diagram);editor=null;}
+      if(!editor) {
+        editor=document.createElement('div');editor.className='mdedit-flow-label-editor';editor.contentEditable='true';editor.spellcheck=false;editor.dataset.flowId=selectedFlow.id;editor.setAttribute('role','textbox');editor.setAttribute('aria-label',t('flowNodeLabel'));
+        editor.textContent=active.querySelector('.nodeLabel')?.textContent.replace(/\u200b/g,'')||'';
+        if(!editor.textContent.trim())editor.append(document.createElement('br'));
+        diagram.append(editor);
+      }
+      const activeLabel=active.querySelector('.nodeLabel');if(activeLabel){activeLabel.style.visibility='hidden';activeLabel.setAttribute('data-mdedit-flow-label-hidden','true');}
+      editor.style.left=(nodeRect.left-diagramRect.left+diagram.scrollLeft)+'px';editor.style.top=(nodeRect.top-diagramRect.top+diagram.scrollTop)+'px';editor.style.width=nodeRect.width+'px';editor.style.height=nodeRect.height+'px';
+      editor.focus();const range=document.createRange();range.selectNodeContents(editor);range.collapse(false);const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);richRange=range.cloneRange();rememberSelection();
+    }
   }
   function appendFlowConnection(diagramIndex,from,to) {
     const block=mermaidBlocks(doc().text)[diagramIndex];if(!block)return;
@@ -259,7 +328,7 @@
     addColumn:'Ctrl+Alt+Shift+C',addRow:'Ctrl+Alt+Shift+R',removeColumn:'Ctrl+Alt+Shift+X',removeRow:'Ctrl+Alt+Shift+Delete',
     addBlock:'Ctrl+Alt+Shift+B',addSuccessor:'Ctrl+Alt+Shift+Down',addPredecessor:'Ctrl+Alt+Shift+Up',deleteBlock:'Ctrl+Alt+Shift+Backspace'
   };
-  let prefs = {theme:'system',language:'system',restore:false,mode:'splitMode',tabMaxWidth:220,editorZoom:100,findAllFiles:false,singleInstance:false,flowArrowTransparency:80,shortcuts:{...defaults}};
+  let prefs = {theme:'system',language:'system',restore:false,mode:'splitMode',defaultRichMode:'last',tabMaxWidth:220,editorZoom:100,findAllFiles:false,singleInstance:false,flowArrowTransparency:20,shortcuts:{...defaults}};
   let languages = {}, systemLocale = 'en', version = '', platform = '', docs = [], current = -1, pane = 'source', richRange = null, richSnapshot = null, richCell = null, selectedFlow = null, pendingFlowLink = null, zoomWheelRemainder = 0, closing = false, seq = 0;
   const pending = new Map();
   function rpc(op, data={}) {
@@ -291,7 +360,7 @@
     updateEditorZoom();persist().catch(showError);
   }
   function updateFlowArrowTransparency() {
-    const transparency=Math.max(0,Math.min(100,Number(prefs.flowArrowTransparency??80)));
+    const transparency=Math.max(0,Math.min(100,Number(prefs.flowArrowTransparency??20)));
     rich.querySelectorAll('.mdedit-flow-connect').forEach(button=>button.style.opacity=String(1-transparency/100));
   }
   const doc = () => docs[current];
@@ -531,7 +600,8 @@
   function nodeSignature(n) {
     if(n.nodeType!==Node.ELEMENT_NODE)return n.textContent;
     if(!n.classList.contains('mdedit-mermaid'))return n.outerHTML;
-    const copy=n.cloneNode(true);copy.querySelectorAll('.mdedit-flow-connect,.mdedit-flow-edge-remove').forEach(node=>node.remove());
+    const copy=n.cloneNode(true);copy.querySelectorAll('.mdedit-flow-connect,.mdedit-flow-edge-remove,.mdedit-flow-label-editor').forEach(node=>node.remove());
+    copy.querySelectorAll('[data-mdedit-flow-label-hidden]').forEach(node=>{node.style.removeProperty('visibility');if(!node.getAttribute('style')?.trim())node.removeAttribute('style');node.removeAttribute('data-mdedit-flow-label-hidden');});
     copy.querySelectorAll('.mdedit-flow-active').forEach(node=>node.classList.remove('mdedit-flow-active'));
     return copy.outerHTML;
   }
@@ -651,7 +721,7 @@
       text=before+replacement+after;
     } else {
       const serializable=rich.cloneNode(true);
-      serializable.querySelectorAll('[data-mdedit-editor-only],.mdedit-flow-connect,.mdedit-flow-edge-remove').forEach(node=>node.remove());
+      serializable.querySelectorAll('[data-mdedit-editor-only],.mdedit-flow-connect,.mdedit-flow-edge-remove,.mdedit-flow-label-editor').forEach(node=>node.remove());
       text=turndown.turndown(serializable);
       const trailing=doc().text.match(/\n+$/)?.[0]||'';
       if(trailing&&!text.endsWith(trailing))text=text.replace(/\n*$/,'')+trailing;
@@ -660,10 +730,18 @@
     record(text);source.value=text;source.scrollTop=top;snapshotRich();renderHighlight();invalidateScrollMap();
     if(activeMode()==='splitMode')requestAnimationFrame(()=>syncScroll('rich'));
   }
-  rich.addEventListener('input',()=>{
+  rich.addEventListener('input',event=>{
+    syncRichFlowLabel(event.target);
     const placeholder=richSelectionAncestor('[data-mdedit-editor-only]');
     if(placeholder)placeholder.removeAttribute('data-mdedit-editor-only');
     richChanged();
+  });
+  rich.addEventListener('focusout',event=>{
+    const target=event.target instanceof Element?event.target:event.target&&event.target.parentElement;
+    const label=target&&target.closest('.nodeLabel[contenteditable="true"]');
+    const selectedDiagram=selectedFlow&&selectedFlow.document===doc()?rich.querySelectorAll('.mdedit-mermaid')[selectedFlow.diagramIndex]:null;
+    const diagram=label&&label.closest('.mdedit-mermaid')||selectedDiagram;
+    if(diagram)setTimeout(()=>{if(rich.contains(diagram)&&!diagram.contains(document.activeElement))renderMermaid();},0);
   });
   function insertRichCodeNewline() {
     const selection=window.getSelection();if(!selection.rangeCount)return;
@@ -694,7 +772,7 @@
     if(!paragraph||!paragraph.hasAttribute('data-mdedit-editor-only')) {
       paragraph=document.createElement('p');paragraph.className='mdedit-flow-exit';paragraph.setAttribute('data-mdedit-editor-only','true');paragraph.append(document.createElement('br'));diagram.after(paragraph);
     }
-    selectedFlow=null;pendingFlowLink=null;installFlowchartControls(diagram,diagram.getAttribute('data-source')||'');setRichCaret(paragraph,true);return true;
+    selectedFlow=null;pendingFlowLink=null;clearFlowLabelEditor(diagram);installFlowchartControls(diagram,diagram.getAttribute('data-source')||'');setRichCaret(paragraph,true);return true;
   }
   rich.addEventListener('keydown',event=>{
     if(event.key.startsWith('Arrow')&&moveRichTableCaret(event.key)){event.preventDefault();return;}
@@ -714,21 +792,21 @@
   rich.addEventListener('change', e => {if(e.target.type==='checkbox') {e.target.toggleAttribute('checked',e.target.checked);richChanged();}});
   rich.addEventListener('click', e => {
     if(e.target.closest('a')) e.preventDefault();
+    if(e.target.closest('.mdedit-flow-label-editor'))return;
     const diagram=e.target.closest('.mdedit-mermaid');
     if(!diagram){selectedFlow=null;pendingFlowLink=null;return;}
     if(e.target.closest('.mdedit-flow-connect,.mdedit-flow-edge-remove'))return;
     const diagrams=Array.from(rich.querySelectorAll('.mdedit-mermaid'));
     const diagramIndex=diagrams.indexOf(diagram), code=diagram.getAttribute('data-source')||'';
     const group=e.target.closest('g.node');
-    const ids=flowNodeEntries(code).map(x=>x.id);
-    const id=group && ids.find(candidate=>group.id && group.id.startsWith('flowchart-'+candidate+'-'));
+    const id=flowNodeId(group,code);
     if(id&&pendingFlowLink&&pendingFlowLink.document===doc()&&pendingFlowLink.diagramIndex===diagramIndex) {
       if(pendingFlowLink.from!==id)appendFlowConnection(diagramIndex,pendingFlowLink.from,id);
-      else {pendingFlowLink=null;selectedFlow={document:doc(),diagramIndex,id};installFlowchartControls(diagram,code);}
+      else {pendingFlowLink=null;selectedFlow={document:doc(),diagramIndex,id};installFlowchartControls(diagram,code,true);}
       return;
     }
     selectedFlow={document:doc(),diagramIndex,id:id||null};
-    rich.focus();installFlowchartControls(diagram,code);
+    installFlowchartControls(diagram,code,true);
   });
   function updateMode() {
     const mode=activeMode();sourcePane.hidden=mode==='richMode';rich.hidden=mode==='sourceMode';
@@ -854,9 +932,10 @@
     const body=document.createElement('div');
     const theme=selectField(body,'theme',prefs.theme,['system','light','dark'].map(x=>[x,t(x)]));
     const lang=selectField(body,'language',prefs.language,[['system',t('system')],...Object.keys(languages).sort().map(x=>[x,x==='cs'?'Čeština':x==='en'?'English':x])]);
+    const defaultRichMode=selectField(body,'defaultRichMode',prefs.defaultRichMode||'last',[['sourceMode',t('sourceMode')],['splitMode',t('splitMode')],['richMode',t('richMode')],['last',t('lastUsed')]]);
     const restore=field(body,'restore','','checkbox');restore.checked=prefs.restore;
     const singleInstance=field(body,'singleInstance','','checkbox');singleInstance.checked=Boolean(prefs.singleInstance);
-    const flowArrowTransparency=field(body,'flowArrowTransparency',String(prefs.flowArrowTransparency??80),'number');flowArrowTransparency.min=0;flowArrowTransparency.max=100;flowArrowTransparency.step=5;
+    const flowArrowTransparency=field(body,'flowArrowTransparency',String(prefs.flowArrowTransparency??20),'number');flowArrowTransparency.min=0;flowArrowTransparency.max=100;flowArrowTransparency.step=5;
     const tabWidth=field(body,'tabMaxWidth',String(prefs.tabMaxWidth||220),'number');tabWidth.min=100;tabWidth.max=600;tabWidth.step=10;
     const assoc=document.createElement('button');assoc.type='button';assoc.textContent=t('associate');
     assoc.onclick=()=>rpc('associate').then(()=>{assoc.textContent=t(platform==='linux'?'associationLinux':'associationDone');}).catch(e=>{assoc.textContent=e.message;});
@@ -879,7 +958,7 @@
     const shortcuts=Object.fromEntries(Object.entries(inputs).map(([a,i])=>[a,i.value]));
     const values=Object.values(shortcuts);
     if(values.some(x=>!x) || new Set(values).size!==values.length) {await modal(t('settings'),t('shortcutConflict'),[['apply',true,true]]);return settings();}
-    prefs={...prefs,theme:theme.value,language:lang.value,restore:restore.checked,singleInstance:singleInstance.checked,flowArrowTransparency:Math.max(0,Math.min(100,Number(flowArrowTransparency.value)||0)),tabMaxWidth:Math.max(100,Math.min(600,Number(tabWidth.value)||220)),shortcuts};
+    prefs={...prefs,theme:theme.value,language:lang.value,defaultRichMode:defaultRichMode.value,restore:restore.checked,singleInstance:singleInstance.checked,flowArrowTransparency:Math.max(0,Math.min(100,Number(flowArrowTransparency.value)||0)),tabMaxWidth:Math.max(100,Math.min(600,Number(tabWidth.value)||220)),shortcuts};
     updateTheme();updateEditorZoom();updateFlowArrowTransparency();renderChrome();await persist();
   }
   async function about() {
@@ -1658,7 +1737,7 @@
       const pre=document.createElement('pre');pre.textContent=source.value;printable.append(pre);
     } else {
       const copy=rich.cloneNode(true);
-      copy.querySelectorAll('.mdedit-flow-connect,.mdedit-flow-edge-remove,[data-mdedit-editor-only]').forEach(node=>node.remove());
+      copy.querySelectorAll('.mdedit-flow-connect,.mdedit-flow-edge-remove,.mdedit-flow-label-editor,[data-mdedit-editor-only]').forEach(node=>node.remove());
       copy.querySelectorAll('.mdedit-flow-active').forEach(node=>node.classList.remove('mdedit-flow-active'));
       printable.append(copy);
     }
@@ -1690,6 +1769,9 @@
     if(dialog.open)return;
     if(e.ctrlKey&&!e.altKey&&!e.metaKey&&(e.key==='+'||e.key==='=')){e.preventDefault();changeEditorZoom(1);return;}
     if(e.ctrlKey&&!e.altKey&&!e.metaKey&&e.key==='-'){e.preventDefault();changeEditorZoom(-1);return;}
+    const selectionNode=window.getSelection()?.anchorNode,selectionElement=selectionNode instanceof Element?selectionNode:selectionNode&&selectionNode.parentElement;
+    const editingFlowLabel=(e.target instanceof Element&&e.target.closest('.mdedit-flow-label-editor'))||(selectionElement&&selectionElement.closest('.mdedit-flow-label-editor'));
+    if(editingFlowLabel&&e.key!=='Escape')return;
     const key=keyName(e);
     const action=Object.keys(prefs.shortcuts).find(a=>prefs.shortcuts[a]===key);
     if(action){e.preventDefault();e.stopPropagation();run(action).catch(showError);}
@@ -1704,11 +1786,16 @@
   async function init() {
     const data=await rpc('init');languages=data.languages;version=data.version;platform=data.platform;
     systemLocale=data.locale.toLowerCase().split(/[-_]/)[0];
+    const migrateArrowTransparency=Number(data.preferences?.flowArrowTransparency)===80;
     prefs={...prefs,...data.preferences,shortcuts:{...defaults,...(data.preferences.shortcuts||{})}};
+    if(migrateArrowTransparency)prefs.flowArrowTransparency=20;
     prefs.editorZoom=Math.max(60,Math.min(200,Number(prefs.editorZoom)||100));
     if(!['sourceMode','splitMode','richMode'].includes(prefs.mode))prefs.mode='splitMode';
+    if(!['last','sourceMode','splitMode','richMode'].includes(prefs.defaultRichMode))prefs.defaultRichMode='last';
+    if(prefs.defaultRichMode!=='last')prefs.mode=prefs.defaultRichMode;
     if(prefs.language!=='system'&&!languages[prefs.language])prefs.language='system';
     updateTheme();updateEditorZoom();updateFlowArrowTransparency();addDocs(data.documents);updateMode();
+    if(migrateArrowTransparency)persist().catch(showError);
     if(data.errors.length)await showError(data.errors.join('\n'));
     window.mdeditReady=true;
     window.ipc.postMessage(JSON.stringify({op:'ready'}));

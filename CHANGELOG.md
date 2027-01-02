@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.6
+
+- Keep Mermaid node identity and source labels synchronized while editing RichText, including empty labels, so the final node stays editable and changes survive mode switches.
+- Move the connection helper beside the lower-right edge of a node to avoid extending the flowchart scroll area; change the default transparency to 20%.
+- Add a configurable startup view for RichText files: source, split, RichText or last used.
+
 ## 0.2.5
 
 - Move the Mermaid connection helper to the lower right edge of its node, shrink it and prevent it from receiving editable text.
