@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.7
+
+- Add a persistent hidden-character toggle after Find and Replace, with visible spaces, tabs and paragraph markers in the text and RichText editors.
+
 ## 0.2.6
 
 - Keep Mermaid node identity and source labels synchronized while editing RichText, including empty labels, so the final node stays editable and changes survive mode switches.
