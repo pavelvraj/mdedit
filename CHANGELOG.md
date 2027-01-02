@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.4
+
+- Add persistent editor text zoom with Ctrl+Plus, Ctrl+Minus and Ctrl+mouse wheel.
+- Print plain text as a full page and print only the RichText view from split mode.
+- Add an optional single-instance mode that routes files opened by later launches into tabs in the running window.
+- Confirm Mermaid block deletion when it would remove connected nodes; add RichText node focus, connection creation and connection removal controls.
+- Keep blank paragraphs around Mermaid diagrams and preserve empty Markdown tables when switching editor modes.
+- Persist the Find and Replace "all open files" setting and move the inline-code toolbar button next to code blocks.
+- Improve RichText table arrow-key navigation.
+
 ## 0.2.3
 
 - Turn off code formatting for the current line while preserving the rest of the code block, and insert RichText code newlines on the first Enter.

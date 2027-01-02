@@ -1,16 +1,25 @@
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
+use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::BTreeMap,
     fs,
+    io::{Read, Seek, SeekFrom, Write},
+    net::{Shutdown, TcpListener, TcpStream},
     path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Arc,
+    },
+    thread,
+    time::Duration,
 };
 use tao::{
     dpi::{LogicalSize, PhysicalPosition, PhysicalSize},
     event::{Event, WindowEvent},
-    event_loop::{ControlFlow, EventLoopBuilder},
+    event_loop::{ControlFlow, EventLoopBuilder, EventLoopProxy},
     window::WindowBuilder,
 };
 use wry::WebViewBuilder;
@@ -525,6 +534,128 @@ fn asset(path: &str) -> Option<(&'static str, &'static [u8])> {
 
 enum UserEvent {
     Ipc(String),
+    OpenPaths(Vec<String>),
+}
+
+struct InstanceService {
+    _lock: fs::File,
+    stop: Arc<AtomicBool>,
+    worker: Option<thread::JoinHandle<()>>,
+}
+
+impl Drop for InstanceService {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn primary_instance(
+    lock: fs::File,
+    proxy: &EventLoopProxy<UserEvent>,
+) -> Result<InstanceService, String> {
+    let listener = TcpListener::bind("127.0.0.1:0").map_err(|error| error.to_string())?;
+    let port = listener
+        .local_addr()
+        .map_err(|error| error.to_string())?
+        .port();
+    let mut lock = lock;
+    lock.set_len(0).map_err(|error| error.to_string())?;
+    lock.seek(SeekFrom::Start(0))
+        .map_err(|error| error.to_string())?;
+    write!(lock, "{port}").map_err(|error| error.to_string())?;
+    lock.sync_all().map_err(|error| error.to_string())?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|error| error.to_string())?;
+    let stop = Arc::new(AtomicBool::new(false));
+    let thread_stop = Arc::clone(&stop);
+    let proxy = proxy.clone();
+    let worker = thread::spawn(move || {
+        while !thread_stop.load(Ordering::Acquire) {
+            match listener.accept() {
+                Ok((stream, _)) => {
+                    let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                    let mut request = Vec::new();
+                    if stream
+                        .take(4 * 1024 * 1024)
+                        .read_to_end(&mut request)
+                        .is_ok()
+                    {
+                        if let Ok(paths) = serde_json::from_slice::<Vec<String>>(&request) {
+                            let _ = proxy.send_event(UserEvent::OpenPaths(paths));
+                        }
+                    }
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    thread::sleep(Duration::from_millis(60));
+                }
+                Err(_) => break,
+            }
+        }
+    });
+    Ok(InstanceService {
+        _lock: lock,
+        stop,
+        worker: Some(worker),
+    })
+}
+
+fn start_instance_service(
+    proxy: &EventLoopProxy<UserEvent>,
+    paths: &[String],
+) -> Result<Option<InstanceService>, String> {
+    fs::create_dir_all(config_dir()).map_err(|error| error.to_string())?;
+    let lock_path = config_dir().join("instance.lock");
+    let lock = fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(lock_path)
+        .map_err(|error| error.to_string())?;
+    if FileExt::try_lock_exclusive(&lock).is_ok() {
+        return primary_instance(lock, proxy).map(Some);
+    }
+    for _ in 0..50 {
+        if let Ok(port) = fs::read_to_string(config_dir().join("instance.lock")) {
+            if let Ok(port) = port.trim().parse::<u16>() {
+                if let Ok(mut stream) = TcpStream::connect_timeout(
+                    &format!("127.0.0.1:{port}")
+                        .parse()
+                        .map_err(|error: std::net::AddrParseError| error.to_string())?,
+                    Duration::from_millis(150),
+                ) {
+                    let request = serde_json::to_vec(paths).map_err(|error| error.to_string())?;
+                    stream
+                        .write_all(&request)
+                        .map_err(|error| error.to_string())?;
+                    stream
+                        .shutdown(Shutdown::Write)
+                        .map_err(|error| error.to_string())?;
+                    return Ok(None);
+                }
+            }
+        }
+        if FileExt::try_lock_exclusive(&lock).is_ok() {
+            return primary_instance(lock, proxy).map(Some);
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+    Err("Could not reach the running MDedit instance.".into())
+}
+
+fn documents_from_paths(paths: &[String]) -> Value {
+    let mut documents = Vec::new();
+    let mut errors = Vec::new();
+    for path in paths {
+        match read_document(Path::new(path)) {
+            Ok(document) => documents.push(document),
+            Err(error) => errors.push(error),
+        }
+    }
+    json!({"documents":documents,"errors":errors})
 }
 
 fn main() {
@@ -535,6 +666,20 @@ fn main() {
         .collect();
     let event_loop = EventLoopBuilder::<UserEvent>::with_user_event().build();
     let proxy = event_loop.create_proxy();
+    let mut instance_service = None;
+    if state.preferences["singleInstance"]
+        .as_bool()
+        .unwrap_or(false)
+    {
+        match start_instance_service(&proxy, &args) {
+            Ok(Some(service)) => instance_service = Some(service),
+            Ok(None) => return,
+            Err(error) => {
+                eprintln!("{error}");
+                return;
+            }
+        }
+    }
     let mut builder = WindowBuilder::new()
         .with_title("MDedit")
         .with_window_icon(
@@ -554,6 +699,7 @@ fn main() {
         builder = builder.with_position(PhysicalPosition::new(x, y));
     }
     let window = builder.build(&event_loop).expect("Cannot create window");
+    let ipc_proxy = proxy.clone();
     let webview_builder = WebViewBuilder::new()
         .with_custom_protocol("mdedit".into(), |_webview_id, request| {
             let path = request.uri().path();
@@ -580,7 +726,7 @@ fn main() {
         })
         .with_url("mdedit://localhost/")
         .with_ipc_handler(move |req| {
-            let _ = proxy.send_event(UserEvent::Ipc(req.body().clone()));
+            let _ = ipc_proxy.send_event(UserEvent::Ipc(req.body().clone()));
         });
     #[cfg(target_os = "linux")]
     let webview = {
@@ -594,11 +740,36 @@ fn main() {
     let webview = webview_builder
         .build(&window)
         .expect("Cannot create WebView (Windows requires WebView2 Runtime)");
+    let mut ui_ready = false;
+    let mut pending_paths = Vec::new();
     event_loop.run(move |event, _, control| {
         *control = ControlFlow::Wait;
         match event {
+            Event::UserEvent(UserEvent::OpenPaths(paths)) => {
+                if window.is_minimized() {
+                    window.set_minimized(false);
+                }
+                window.set_visible(true);
+                window.set_focus();
+                if ui_ready {
+                    let data = documents_from_paths(&paths);
+                    let _ = webview.evaluate_script(&format!("window.openDocuments({data});"));
+                } else {
+                    pending_paths.extend(paths);
+                }
+            }
             Event::UserEvent(UserEvent::Ipc(body)) => {
                 if let Ok(req) = serde_json::from_str::<Value>(&body) {
+                    if req["op"] == "ready" {
+                        ui_ready = true;
+                        if !pending_paths.is_empty() {
+                            let data = documents_from_paths(&pending_paths);
+                            pending_paths.clear();
+                            let _ =
+                                webview.evaluate_script(&format!("window.openDocuments({data});"));
+                        }
+                        return;
+                    }
                     if req["op"] == "quit" {
                         let _ = save_state(&state);
                         *control = ControlFlow::Exit;
@@ -611,6 +782,20 @@ fn main() {
                         return;
                     }
                     let result = process(&req, &mut state, &mut args);
+                    if req["op"] == "state" {
+                        if state.preferences["singleInstance"]
+                            .as_bool()
+                            .unwrap_or(false)
+                        {
+                            if instance_service.is_none() {
+                                if let Ok(service) = start_instance_service(&proxy, &[]) {
+                                    instance_service = service;
+                                }
+                            }
+                        } else {
+                            instance_service = None;
+                        }
+                    }
                     let response = match result {
                         Ok(data) => json!({"id":req["id"],"ok":true,"data":data}),
                         Err(error) => json!({"id":req["id"],"ok":false,"error":error}),

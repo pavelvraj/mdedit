@@ -1,6 +1,6 @@
 [package]
 name = "mdedit"
-version = "0.2.3"
+version = "0.2.4"
 edition = "2021"
 license = "MIT"
 build = "build.rs"
@@ -13,6 +13,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rfd = "0.15"
 arboard = "3"
+fs2 = "0.4"
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
